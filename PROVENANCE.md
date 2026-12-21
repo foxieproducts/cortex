@@ -166,3 +166,30 @@ Foxie Products, LLC software under
 MPL-2.0. The paired host example exercises interruption cleanup and a fresh
 retry with actual bytes and CRC. It never writes hardware. No third-party
 implementation or SDK is bundled.
+
+## Object transfer lanes
+
+`include/fxc/object_transfer.hpp` extracts the fixed-capacity forward Object
+receiver and reverse Object sender from Litch's
+`include/modules/connection_session.hpp` and `src/connection_session.cpp`,
+pinned to `05e75df90c5cc692302c095fe903dac299f33c90`. The BLE adapter's
+notification path in `src/ble_service_connection_session.cpp` was also reviewed
+to confirm that output is only accepted after transport notification succeeds;
+the generic sender keeps that transport acceptance callback outside the lane.
+The receiver owns full packet bytes and an ingress ordinal while owner callbacks
+are pending. Product grants, opcode authorization, timer values, cross-lane
+selection and BLE policy remain injected by the consumer. Existing packet
+acceptance, duplicate, credit, hole repair and retry behavior is preserved.
+
+`include/fxc/object_framing.hpp` derives from Litch's
+`src/ble_service_connection_session.cpp`. `dart/lib/object_framing.dart`
+adapts `app/lib/src/services/connection_game_history_codec.dart`,
+`app/lib/src/services/connection_litchcraft_codec.dart`, and Cortex's earlier
+`dart/lib/ota_framing.dart` envelope logic. The Dart whole-message batching and
+cumulative progress helper also derives from
+`app/lib/src/services/connection_litchcraft_frame_store.dart`.
+`dart/lib/object_recovery.dart` derives from the separate receipt race helper
+in `app/lib/src/services/litchcraft_frame_store_protocol.dart`. The Object
+framing C++ and Dart tests and host paired example are Foxie Products, LLC
+software under the Litch MPL-2.0 grant. No SDK, product schema, product policy,
+or third-party implementation is included.

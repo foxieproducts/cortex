@@ -78,3 +78,31 @@ including a short tail and a revision wrap. The same test independently drives
 a simulated peer through a dropped ordered command and byte-identical retry.
 See [the example source](../examples/state_sync/main.cpp) and
 [companion](../examples/state_sync/companion.dart).
+
+## Object transfer lanes
+
+`fxc::ObjectReceiver<PacketBytes>` retains one complete pending forward packet
+and one exact accepted-packet witness. Call `Receive` with the full v4 packet
+and ingress ordinal, pass its owned `ObjectPacketView` to the product owner,
+then call `Accept` or `Reject`. The owner may retain a credit on acceptance and
+later release it with `ReturnCredit`. The receiver checks the negotiated token,
+packet/body limits, next sequence and grant; the product still decides whether
+the opcode is allowed and when an admitted object has completed its work.
+
+`fxc::ObjectSender<Capacity, PacketBytes>` stores reverse Object packets in
+fixed slots. The product passes its authorization predicate to `Publish`,
+`Select`, `Copy`, `HasBulk` and `Query`. After a transport write succeeds, call
+`AcceptOutput(nowMs)` to start recovery timing. If the transport refuses a
+notification, keep the same selection for a byte-identical retry; call
+`CancelSelection` only when another lane needs to preempt it. Feed validated
+cumulative receipt fields to `ApplyProgress` and the owner's monotonic clock to
+`Update`. Stream negotiation, cross-lane priority, authorization and timer
+policy remain with the product adapter.
+
+The standalone `object_transfer_companion` test sends real v4 packet bytes from
+Dart to a host C++ receiver. It deliberately sends sequence 3 before sequence
+2, observes the receiver's retry response, retransmits the missing packet and
+uses C++ framing validation plus Dart `ObjectAssembler` to compare the
+reconstructed payload. Run it with `ctest --test-dir build -R object_transfer`.
+See [the receiver](../examples/object_transfer/receiver.cpp) and
+[the Dart peer](../examples/object_transfer/companion.dart).
