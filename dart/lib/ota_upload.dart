@@ -290,7 +290,6 @@ class CortexFirmwareUploader {
     bool endMayBeSubmitted = false;
     int offeredOffset = 0;
     int prefixCrc = 0xFFFFFFFF;
-    String? resumeOffer;
     bool retryableTerminal(OtaReceipt? event) =>
         event?.kind == OtaReceiptKind.error && event!.retryableTransfer;
     void checkTransferTerminal() {
@@ -328,6 +327,13 @@ class CortexFirmwareUploader {
     try {
       await signals.start();
       final prefix = prepareResume == null ? null : await prepareResume();
+      final control = <String, Object>{
+        'cmd': 'ota_begin',
+        'size': totalBytes,
+        'chunk': options.chunkBytes,
+        'burst': options.reliableBurst,
+        'window': options.maximumWindowBytes,
+      };
       if (prefix != null) {
         if (prefix.offset <= 0 ||
             prefix.offset >= totalBytes ||
@@ -338,16 +344,8 @@ class CortexFirmwareUploader {
         }
         offeredOffset = prefix.offset;
         prefixCrc = prefix.crcState;
-        resumeOffer = prefix.offer;
+        control['r'] = prefix.offer;
       }
-      final control = <String, Object>{
-        'cmd': 'ota_begin',
-        'size': totalBytes,
-        'chunk': options.chunkBytes,
-        'burst': options.reliableBurst,
-        'window': options.maximumWindowBytes,
-        if (resumeOffer != null) 'r': resumeOffer,
-      };
       if (utf8.encode(jsonEncode(control)).length > maximumControlBytes) {
         throw StateError('OTA control exceeds the shared limit.');
       }
