@@ -15,10 +15,10 @@ its own, without product headers or an SDK.
 | Companion | Peer codecs, recovery and state assembly | Navigation, identity, branding and custom workflows |
 | Simulation | Scripted events, repeatable clocks and dropped packets | Physical product geometry and real peripherals |
 
-The portable headers, session codec, embedded services, Dart peer and
-host simulation are implemented. Radio ownership, connection negotiation
-and recovery policy remain with the consumer. The starter app has no
-automatic device behavior.
+The portable headers, session codec, embedded services, generic Dart
+connection sender, revision assembler and host simulation are implemented.
+Radio ownership and product-specific recovery policy remain with the
+consumer. The starter app has no automatic device behavior.
 
 ## Decision 1 — retain the proven receive state machine
 
@@ -63,9 +63,9 @@ use the descriptors without compiling the store or console.
 - Measure image size, stack, heap, latency and recovery under load on
   ESP32-S3. Exercise power interruption and filesystem exhaustion separately.
 - Test a real radio adapter and browser transport against the same traces.
-- Move common sender recovery and revision assembly only once tests cover
-  alternative transports. Keep firmware update policy, credentials and
-  device-specific activation outside the portable codec.
+- Exercise the generic Dart sender with alternative transports. Keep
+  firmware update policy, credentials and device-specific activation outside
+  the portable codec.
 
 ## Decision 4 — virtual hardware executes the product's code
 

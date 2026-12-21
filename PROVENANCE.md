@@ -100,3 +100,33 @@ of the Foxie source history and the Litch MPL-2.0 grant found no copied
 SDK implementation. The platform plugin, board model, games, product ABI
 and individual scripts remain outside Cortex. The lamp and its tests are
 original Foxie Products, LLC software under MPL-2.0.
+
+## Connection and revisioned State synchronization
+
+`dart/lib/connection_session.dart` derives from Litch's generic v4 peer at
+`app/lib/src/services/connection_session.dart`, pinned to commit
+`b95bf204738c551713fc7bb778d3b2d93443905f`. It retains the sender,
+negotiation, repair and backpressure flow while replacing product topic,
+capacity and firmware-data policy with constructor inputs. Product OTA imports
+and feature-specific booleans are not part of Cortex. The generic revisioned
+assembler in `dart/lib/settings_sync.dart` is adapted from
+`app/lib/src/models/settings_state_wire_codec.dart` at that same pin; schema
+layout and decoding stay in callbacks supplied by the consumer.
+
+`include/fxc/state_sync.hpp` adapts the State identity and fragment publication
+logic in `src/firmware_home_state.cpp` at the same Litch pin. It preserves the
+CRC identity convention, zero-to-one mapping, short final fragment and ordered
+callback behavior. Empty input is explicitly mapped to identity one because
+the shared CRC routine returns its seed for an empty range. A CRC of
+`UINT32_MAX` maps to `LAST_SEQUENCE`, which the v4 codec accepts as the final
+usable identity. `include/fxc/retained_state.hpp` and its focused test derive
+from `src/connection_session.cpp` and
+`include/modules/connection_session.hpp` at the same pin; they preserve
+fixed-capacity retained complete packets and leave authorization and query
+schema to the consumer.
+
+These sources are Foxie Products, LLC software covered by the Litch
+`LICENSE` (MPL-2.0) and `THIRD_PARTY_NOTICES.md`. The standalone C++ and Dart
+tests and the second-product example are original Foxie Products, LLC code
+under MPL-2.0. No product schema, OTA implementation, SDK or third-party
+implementation is included.

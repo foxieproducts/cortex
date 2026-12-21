@@ -48,6 +48,18 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
     set_tests_properties(connection_session_codec PROPERTIES
       WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
 
+    add_executable(test_state_sync tests/test_state_sync/main.cpp)
+    target_link_libraries(test_state_sync PRIVATE cortex_wire)
+    add_test(NAME state_sync COMMAND test_state_sync)
+
+    add_executable(state_sync_example examples/state_sync/main.cpp)
+    target_link_libraries(state_sync_example PRIVATE cortex_wire)
+    add_test(NAME state_sync_example COMMAND state_sync_example)
+
+    add_executable(test_retained_state tests/retained_state/main.cpp)
+    target_link_libraries(test_retained_state PRIVATE cortex_wire)
+    add_test(NAME retained_state COMMAND test_retained_state)
+
     add_executable(test_settings tests/settings/main.cpp)
     target_link_libraries(test_settings PRIVATE cortex)
     add_test(NAME settings COMMAND test_settings)
@@ -91,6 +103,13 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
       set_tests_properties(dimmer_journey PROPERTIES TIMEOUT 20)
       add_test(NAME connection_session_codec_dart
         COMMAND "${DART_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/dart/test/connection_session_codec_test.dart")
+      add_test(NAME connection_session_sender_dart
+        COMMAND "${DART_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/dart/test/connection_session_test.dart")
+      add_test(NAME revisioned_state_sync_dart
+        COMMAND "${DART_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/dart/test/settings_sync_test.dart")
+      add_test(NAME state_sync_companion
+        COMMAND "${DART_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/examples/state_sync/companion.dart"
+                "$<TARGET_FILE:state_sync_example>")
     endif()
   endif()
 endif()
