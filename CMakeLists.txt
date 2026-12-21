@@ -52,6 +52,13 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
     target_link_libraries(test_state_sync PRIVATE cortex_wire)
     add_test(NAME state_sync COMMAND test_state_sync)
 
+    add_executable(test_ota_transaction tests/ota_transaction/main.cpp)
+    target_link_libraries(test_ota_transaction PRIVATE cortex)
+    add_test(NAME ota_transaction COMMAND test_ota_transaction)
+
+    add_executable(ota_transaction_receiver examples/ota_transaction/receiver.cpp)
+    target_link_libraries(ota_transaction_receiver PRIVATE cortex)
+
     add_executable(state_sync_example examples/state_sync/main.cpp)
     target_link_libraries(state_sync_example PRIVATE cortex_wire)
     add_test(NAME state_sync_example COMMAND state_sync_example)
@@ -110,6 +117,12 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
       add_test(NAME state_sync_companion
         COMMAND "${DART_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/examples/state_sync/companion.dart"
                 "$<TARGET_FILE:state_sync_example>")
+      add_test(NAME ota_upload_dart
+        COMMAND "${DART_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/dart/test/ota_upload_test.dart")
+      add_test(NAME ota_transaction_example
+        COMMAND "${DART_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/examples/ota_transaction/companion.dart"
+                "$<TARGET_FILE:ota_transaction_receiver>")
+      set_tests_properties(ota_transaction_example PROPERTIES TIMEOUT 20)
     endif()
   endif()
 endif()

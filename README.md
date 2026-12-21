@@ -115,3 +115,11 @@ With the full host build and Dart installed, run
 time bounds, nested clocks, pin limits and history, then drives a second
 product's real debouncer from Dart. See the [virtual lamp](examples/virtual_hardware/)
 and the [session contract](docs/architecture.md#decision-4--virtual-hardware-executes-the-products-code).
+
+## Portable OTA transfer
+
+Cortex also provides a header-only, backend-injected OTA transaction and a
+standalone Dart sender. See [docs/ota.md](docs/ota.md) for the API boundaries,
+resume and CRC rules, and the paired host receiver example. It sends actual
+Dart image bytes through the C++ transaction without requiring hardware or a
+product SDK.

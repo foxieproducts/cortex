@@ -130,3 +130,39 @@ These sources are Foxie Products, LLC software covered by the Litch
 tests and the second-product example are original Foxie Products, LLC code
 under MPL-2.0. No product schema, OTA implementation, SDK or third-party
 implementation is included.
+
+## OTA transaction and sender
+
+`include/fxc/ota_transaction.hpp` is the allocation-free transaction state
+machine adapted from Foxie Products' Litch source at commit
+`352f64b5c6e488b1a505aa9492a2efec00eb62c4`. Reviewed paths are
+`include/modules/ble_ota_transaction.hpp` and the transaction methods in
+`src/ble_ota_transaction.cpp`. Their Foxie MPL-2.0 history includes the
+initial release (`ff032704f91c556eec155443072f345906764d44`) and the OTA work
+in `e24be5cd1040bd753fa0b88621804ee970076615`. The port preserves the result
+names/order, request and callback fields, method behavior, exact eight-digit
+CRC parsing, resume fallback, receive validation and wrap-safe inactivity
+check. Product slot size, chunk bound, timeout and resume-offer policy are
+injected. Product JSON ingress, BLE queues, partition choices and image proof
+remain outside Cortex. The generic resume contract checks a nonzero offset
+below the declared image size before consulting the consumer offer.
+
+The portable Dart uploader in `dart/lib/ota_upload.dart` derives from
+`app/lib/src/services/ota/litch_firmware_uploader.dart` at the same Litch
+pin. `dart/lib/ota_framing.dart` adapts control and status framing from
+`app/lib/src/services/connection_ota_codec.dart` and
+`app/lib/src/services/connection_ota_status_codec.dart`. `OtaRetryBudget` also adapts retry-budget behavior from
+`app/lib/src/screens/firmware_screen.dart`. `readOtaEvidence` adapts bounded
+fresh-channel polling from `app/lib/src/services/ota/ota_post_reboot_verifier.dart`.
+The source review used Foxie MPL-2.0 history `ff032704` and `e24be5c`. The
+consumer supplies channel events, transport writers, durable pre-End intent,
+image storage and product proof. Product owner admission, boot identity,
+partition selection, UI and post-reboot success policy stay in Litch.
+
+The focused C++ transaction checks in `tests/ota_transaction/`, standalone
+Dart uploader checks in `dart/test/ota_upload_test.dart`, and the mock
+receiver and Dart companion under `examples/ota_transaction/` are original
+Foxie Products, LLC software under
+MPL-2.0. The paired host example exercises interruption cleanup and a fresh
+retry with actual bytes and CRC. It never writes hardware. No third-party
+implementation or SDK is bundled.
