@@ -30,6 +30,10 @@ The [State synchronization guide](docs/state-sync.md) documents the generic v4 s
 
 The [Bluetooth guide](docs/bluetooth.md) covers durable owner-pairing state, checked peer inventory, receipt release, and the connection-epoch subscription projection without embedding a BLE SDK or product policy.
 
+The [diagnostics guide](docs/diagnostics.md) covers bounded console input,
+typed action history, support snapshots, retained crash evidence and the
+permission-injected support transfer.
+
 The [simulated device](examples/dimmer/device.cpp) owns a brightness
 descriptor, ordered commands and a small host file. Its companion discovers
 the device, reads the allowed range, changes brightness, loses a reply and

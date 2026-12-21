@@ -229,3 +229,50 @@ Litch's `app/lib/src/services/bluetooth_pairing_recovery.dart`,
 `app/lib/src/models/owner_pairing_session.dart` and
 `app/lib/src/services/owner_pairing_session.dart` at that pin. Their test is
 `dart/test/bluetooth_test.dart`.
+
+## Portable diagnostics and support snapshots
+
+The headers `include/fxc/crash_record.hpp`,
+`include/fxc/support_history.hpp`, `include/fxc/support_snapshot.hpp` and
+`include/fxc/console_input_buffer.hpp` adapt Foxie Products, LLC sources from
+Litch commit `d1c1952925f34cd822db590b6c0edc201551b25a`. Reviewed C++ sources:
+
+- `include/runtime/crash_record_internal.hpp`
+- `src/crash_record.cpp` (retained-record consumption)
+- `include/trace/support_action_history.hpp`
+- `include/modules/support_snapshot.hpp` and `src/support_snapshot.cpp`
+- `include/modules/ble_console_input_buffer.hpp`
+
+The crash-record port contains the portable evidence layout, checksum,
+commit/validation and encoding operations. Target panic parsing and address
+checks remain in Litch. The history and snapshot APIs inject product types and
+progress/crash access callbacks; they do not include product records, storage,
+permissions or board code. The console buffer preserves fixed-capacity
+transactional input behavior. The original files are Foxie Products software
+under the Litch MPL-2.0 grant; no third-party source or SDK code is included.
+
+The independent host test and example are `tests/diagnostics/main.cpp` and
+`examples/diagnostics/main.cpp`. The example's `--wire` output is consumed by
+`dart/test/diagnostics_test.dart`, which exercises the actual C++ encoded
+public, history and incident bytes. The portable Dart helpers
+`dart/lib/diagnostics.dart`, `dart/lib/support_collection.dart` and
+`dart/lib/support_snapshot.dart` derive from these paths at the same Litch pin:
+
+- `app/lib/src/services/setting_read_diagnostics.dart`
+- `app/lib/src/services/litch_ble_service.dart`
+- `app/lib/src/models/support_action.dart`
+- `app/lib/src/models/support_diagnostics.dart`
+- `app/lib/src/services/support_collection_scope.dart`
+- `app/lib/src/models/support_board_collection.dart`
+- `app/lib/src/models/support_snapshot.dart`
+- `app/lib/src/models/board_health_status.dart`
+- `app/lib/src/services/app_trace_recorder.dart`
+
+`include/fxc/support_transfer.hpp` and `tests/support_transfer/main.cpp`
+derive from `include/modules/ble_service.hpp` and the support-object handling
+in `src/ble_service_connection_session.cpp` (`HandleConnectionSupportObject`
+and `UpdateConnectionSupportOutput`) at the same pin. The consumer injects
+its access/epoch predicate and transport credit. No product opcode policy,
+storage implementation or transport SDK is embedded in the helper. All listed
+source and test files retain Foxie Products, LLC copyright and SPDX MPL-2.0
+notices.
