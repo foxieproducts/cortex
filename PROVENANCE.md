@@ -22,3 +22,66 @@ Products, LLC copyright and SPDX MPL-2.0 notices. The original files and any
 Cortex modifications remain subject to the [MPL-2.0](LICENSE).
 
 The simulated dimmer and CMake integration are original Cortex software under MPL-2.0. No third-party library, device SDK or product asset is bundled.
+
+
+## Connection session wire v4
+
+The Cortex wire codec and its Dart peer derive from the following Foxie source
+files at Litch commit `be83d16bbe61141f70254d0100ecf7e0f23cda39`. Source history
+shows the C++ codec, Dart codec, byte-order helpers, and shared wire-vector
+fixture were introduced in Foxie Products' initial release commit
+`ff032704f91c556eec155443072f345906764d44`. The files are original Foxie
+software under the Litch `LICENSE` (MPL-2.0) and the original-software notice
+in `THIRD_PARTY_NOTICES.md`.
+
+Reviewed source paths:
+
+- `include/modules/connection_session_codec.hpp`
+- `src/connection_session_codec.cpp`
+- `lib/foxie_embedded/include/foxie_embedded/byte_order.hpp`
+- `app/lib/src/services/connection_session_codec.dart`
+- `test/test_connection_session_codec/test_main.cpp`
+- `test/fixtures/connection_session_v4.csv`
+
+The C++ port preserves the codec behavior and wire limits while changing the
+namespace and public include paths to `fxc`; byte-order helpers were copied
+whole with only the namespace changed. The Dart codec keeps its public names
+and protocol behavior. Both independent test suites read the same unchanged
+53-row fixture. MPL-2.0 SPDX and Foxie Products, LLC copyright notices are
+attached to the derived source and tests. No third-party code, Flutter runtime,
+package dependencies, device SDK, or product-specific logic is added to the
+standalone Dart package.
+
+## Settings metadata
+
+The descriptor, type and flags derive from
+`lib/foxie_embedded/include/foxie_embedded/setting_descriptor.hpp` at the
+same Litch commit `be83d16bbe61141f70254d0100ecf7e0f23cda39`. The range,
+boolean, text and enumeration checks adapt the corresponding preparation
+logic in `src/settings_registry.cpp`. The reviewed code originates in
+`ff032704f91c556eec155443072f345906764d44` under the same Foxie Products,
+LLC MPL-2.0 grant. The consumer supplies byte-sized category IDs. Product keys, JSON
+conversion, device name policy and storage implementations stay in Litch.
+The standalone constraint tests and Dart dimmer companion are original
+Foxie Products, LLC software under MPL-2.0.
+
+## Embedded services, tests and split firmware example
+
+The remaining C++ sources in `include/fxc/` and `src/`, their embedded
+test suites and the code in `examples/split_app/src/` come from
+`lib/foxie_embedded/{include,src,tests,examples/split_app/src}` at
+[Litch be83d16](https://github.com/foxieproducts/litch/tree/be83d16bbe61141f70254d0100ecf7e0f23cda39/lib/foxie_embedded).
+Review of that tree and its history (initial Foxie release, Will Fox's
+0b3f427, e24be5c and 68cefce changes) found original software within the
+express library scope of the Litch MPL-2.0 grant. No third-party source,
+board assets or separately licensed prose were imported. The port changes
+names, includes, test data and platform configuration. It lets consumers
+supply storage warnings and keeps product-specific recovery tests outside
+Cortex. Existing wire, span and window code has one implementation.
+
+ArduinoJson 6.21.5, the Arduino platform, ESP-IDF, FreeRTOS and LittleFS
+are external dependencies of the services or adapters that use them.
+Consumers provide these separately and must retain their applicable
+licenses and notices. The new host firmware examples and Flutter starter
+are original Foxie Products, LLC software under MPL-2.0. Flutter and the
+Dart SDK remain external dependencies.

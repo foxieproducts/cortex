@@ -1,1 +1,4 @@
 /build/
+/build-full/
+/dart/.dart_tool/
+/dart/pubspec.lock

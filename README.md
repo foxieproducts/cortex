@@ -1,14 +1,9 @@
 # Foxie Cortex
 
-Cortex provides small, reusable components for connected devices. The first
-component is a header-only C++17 receiver that runs without a radio, an OS
-or dynamic allocation. Use it when a peer can send several commands in
-flight and may retry after losing a response.
-
-The CMake project version is 0.1.0 during development. Pin an exact Git
-commit until the first independent Cortex release. The current example simulates
-a peer. Discovery, pairing, persistent settings and a companion application
-are still on the [roadmap](docs/architecture.md).
+Foxie Cortex is a set of C++17 firmware components, a Dart wire codec
+and a minimal Flutter application. Start with one header or add services
+as needed. The framework is private during development. Pin the exact
+Git commit of each build. The development version is 0.1.0.
 
 ## Build and try it
 
@@ -21,14 +16,50 @@ ctest --test-dir build --output-on-failure
 ./build/ordered_receive_window_example
 ```
 
-The [simulated dimmer](examples/ordered_receive_window/main.cpp) receives sequence 2
-before sequence 1, then repeats the packet and tries a conflicting retry.
-After both commands finish, it shows how a confirmation opens up space.
+The [window example](examples/ordered_receive_window/main.cpp) shows
+out-of-order delivery, changed retries and confirmation. With Dart 3.6+
+on PATH at configuration time, CTest also checks both implementations
+against the [shared v4 vectors](protocol/connection_session_v4.csv)
+and runs the [dimmer companion](examples/dimmer/companion.dart).
+
+```sh
+dart examples/dimmer/companion.dart ./build/cortex_dimmer
+```
+
+The [simulated device](examples/dimmer/device.cpp) owns a brightness
+descriptor, ordered commands and a small host file. Its companion discovers
+the device, reads the allowed range, changes brightness, loses a reply and
+retries. It also tests backpressure, a failed save, a reconnect and a process
+restart. Discovery and link events are local commands over standard input.
+Packets use the actual v4 codec. Physical pairing, real radio timing and
+power-loss durability require separate validation.
+
+### Embedded services
+
+Supply an ArduinoJson 6.21.5 source checkout for the complete host suite.
+CMake makes no network requests. Build output and test files stay in the
+selected build directory.
+
+```sh
+cmake -S . -B build-full -DBUILD_TESTING=ON -DCORTEX_ARDUINOJSON_DIR=/path/to/ArduinoJson
+cmake --build build-full
+ctest --test-dir build-full --output-on-failure
+```
+
+See the [firmware guide](docs/firmware.md) and
+[split Arduino example](examples/split_app/src/main.cpp) for input, time,
+diagnostics, console and storage. The [Flutter app](app/lib/main.dart)
+starts on a single “hello world!” screen. From `app/`, run `flutter pub get`
+and `flutter run -d chrome`. It starts no device services. The command-line
+dimmer companion above is a separate opt-in example.
+
+## Using Cortex in another project
 
 For an existing CMake project, use `add_subdirectory(path/to/cortex)` and
 `target_link_libraries(your_target PRIVATE cortex)`. To integrate directly, add `include/` to the target's include directories.
-On ESP-IDF this can be a private include directory of the component using
-the window. No additional task, timer or startup routine is required.
+Link `cortex_wire` for packet encoding and decoding or `cortex_embedded`
+for the optional host services. On ESP-IDF add the required sources to
+your component and include `include/` privately. No additional task, timer or startup routine is required.
 
 ```cpp
 #include <fxc/ordered_receive_window.hpp>

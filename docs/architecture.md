@@ -15,8 +15,10 @@ its own, without product headers or an SDK.
 | Companion | Peer codecs, recovery and state assembly | Navigation, identity, branding and custom workflows |
 | Simulation | Scripted events, repeatable clocks and dropped packets | Physical product geometry and real peripherals |
 
-Only the portable window and byte views are implemented in this first step.
-The other rows describe boundaries to test as subsystems move.
+The portable headers, session codec, embedded services, Dart peer and
+host simulation are implemented. Radio ownership, connection negotiation
+and recovery policy remain with the consumer. The starter app has no
+automatic device behavior.
 
 ## Decision 1 — retain the proven receive state machine
 
@@ -38,16 +40,29 @@ image size, stack and latency before adding a callback, task or allocation.
 An adapter for a browser or simulator should deliver the same bytes to
 the real receiver and use explicit events for time and disconnection.
 
-## Next steps
+## Decision 2 — share the envelope and keep payloads local
 
-1. Freeze interoperable sender and receiver traces. Keep protocol versions,
-   capability negotiation and transport credits distinct from the window.
-2. Extract settings descriptors and constraints independently of radio and
-   storage. Add a recoverable host store and fault-injected save tests before
-   integrating a platform filesystem.
-3. Extend the independent example with a discoverable simulated device, a
-   persistent setting, state revisions, diagnostics and a small companion.
-   Check reconnect behavior and external edits with the same fixtures.
-4. Qualify the embedded adapter on ESP32-S3 with ESP-IDF. Measure application
-   latency and resource ceilings under load. Require separate verification
-   for update recovery, power transitions and other platform-critical paths.
+C++ and Dart read one corpus of 53 valid and invalid packets. The envelope
+owns the version, size, control layout, token and sequence rules. The
+receiver checks negotiated limits and the product decides whether the
+operation makes sense. A borrowed packet must be retained or copied before
+its input is reused. The dimmer uses the same envelope with its own
+brightness command, category ID and four-byte state.
+
+## Decision 3 — keep services selectable
+
+`fxc` is the public namespace. The portable headers and wire codec have no
+ArduinoJson requirement. The embedded services retain their existing
+compile-time separation of host and Arduino code. Consumers supply their
+own callbacks, platform dependencies, schemas and commands. Storage
+recovery and confirmation are explicit owner decisions. A product can
+use the descriptors without compiling the store or console.
+
+## Remaining platform work
+
+- Measure image size, stack, heap, latency and recovery under load on
+  ESP32-S3. Exercise power interruption and filesystem exhaustion separately.
+- Test a real radio adapter and browser transport against the same traces.
+- Move common sender recovery and revision assembly only once tests cover
+  alternative transports. Keep firmware update policy, credentials and
+  device-specific activation outside the portable codec.

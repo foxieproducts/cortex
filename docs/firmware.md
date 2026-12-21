@@ -1,0 +1,50 @@
+# Building firmware with Cortex
+
+Include a single public header as `#include <fxc/button.hpp>` or use
+`<fxc/core.hpp>` for the embedded services. All API names live in `fxc`.
+See the [build commands](../README.md) for the host suite. The CMake
+targets are additive. No application, device driver or task starts itself.
+
+| Need | Starting point | What the firmware supplies |
+| --- | --- | --- |
+| Buttons | [Button](../include/fxc/button.hpp) | Pin sampling, polarity, debounce and gesture callbacks |
+| Time | [Clock](../include/fxc/millis.hpp), [deadlines](../include/fxc/deadline_timer_manager.hpp), [elapsed time](../include/fxc/elapsed_time.hpp) | Update cadence and wrap-safe intervals. Use a scoped manual clock for tests |
+| Bounded work | [Ring buffer](../include/fxc/fixed_ring_buffer.hpp), [strings](../include/fxc/fixed_string.hpp), [functions](../include/fxc/fixed_function.hpp) | Capacities, callback lifetimes and overflow decisions |
+| Diagnostics | [Logger](../include/fxc/logger.hpp), [telemetry](../include/fxc/performance_telemetry.hpp), [heap](../include/fxc/heap_stats.hpp), [crashes](../include/fxc/crash_report.hpp) | Output sink, sampling and any retention policy |
+| Commands | [Console](../include/fxc/console.hpp), [in-memory transport](../include/fxc/console_transport_memory.hpp), [Arduino streams](../include/fxc/console_transport_stream.hpp) | Transport, command ownership, privileges and recovery policy |
+| Configuration | [Descriptors](../include/fxc/setting_descriptor.hpp), [store](../include/fxc/settings_store.hpp) | Keys, byte-sized category IDs, migration and durable write owner |
+| Output and integrity | [RGB](../include/fxc/rgb.hpp), [frame hash](../include/fxc/frame_hash.hpp), [CRC](../include/fxc/checksum.hpp) | Frame layout, changed-frame handling and actual output |
+| Packet delivery | [Wire](../include/fxc/connection_session_codec.hpp), [window](../include/fxc/ordered_receive_window.hpp) | Negotiation, stream identities, acknowledgements and command policy |
+
+## Wire a product
+
+Start with the [split example](../examples/split_app/src/app.cpp). Assign
+the button pin and polarity for your board. Initialize logging, provide
+an Arduino stream or memory transport, register commands and call the
+update methods from your main loop. Keep the transport and borrowed
+metadata alive for their users. A console accepts at most 48 commands
+and eight tokens on a line of up to 255 bytes. Restrict privileged
+commands by input source and current connection ownership. Do not treat
+the built-in settings console as an authorization layer.
+
+Define the numeric range, text choices, default and flags of each setting
+in the product. Reserve category 255 for uncategorized entries. Keep
+product-specific validation after the shared checks. Load the store once
+and preserve the primary, pending and backup files until a verified save.
+Use `MarkDirty()` or `MarkMustSaveDirty()` after a mutation and call
+`Update()` regularly. Submission to an asynchronous writer does not
+establish durability. Report completion and actual storage errors from
+the owning writer. Restrict reformat and clear callbacks to explicitly
+authorized recovery paths.
+
+## Port to a board
+
+Compile only the needed source files from `src/` with the public include
+directory. The host CMake target uses threads and a local filesystem.
+Arduino builds select Arduino clock, stream, LittleFS and ESP32/FreeRTOS
+paths at compile time. The embedded services use ArduinoJson 6.21.5.
+Define `FXC_LOG_RTC_SLOW` on a supported target to place buffered lines
+in RTC slow memory. The indices reset on each boot. Measure capacity and
+stack headroom with the target's largest settings document and actual
+callback captures. Consult [architecture](architecture.md) before
+changing platform boundaries.

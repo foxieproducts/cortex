@@ -7,17 +7,78 @@ add_library(cortex INTERFACE)
 target_include_directories(cortex INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}/include")
 target_compile_features(cortex INTERFACE cxx_std_17)
 
+add_library(cortex_wire STATIC EXCLUDE_FROM_ALL src/connection_session_codec.cpp)
+target_include_directories(cortex_wire PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include")
+target_link_libraries(cortex_wire PUBLIC cortex)
+
+# The embedded services are opt-in. Consumers supply ArduinoJson themselves.
+set(CORTEX_ARDUINOJSON_DIR "" CACHE PATH "ArduinoJson 6.21.5 source root")
+if(CORTEX_ARDUINOJSON_DIR)
+  file(STRINGS "${CORTEX_ARDUINOJSON_DIR}/src/ArduinoJson/version.hpp" json_version
+       REGEX "^#define ARDUINOJSON_VERSION ")
+  if(NOT json_version STREQUAL "#define ARDUINOJSON_VERSION \"6.21.5\"")
+    message(FATAL_ERROR "Cortex embedded services require ArduinoJson 6.21.5")
+  endif()
+  find_package(Threads REQUIRED)
+  file(GLOB embedded_sources CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/*.cpp")
+  list(REMOVE_ITEM embedded_sources "${CMAKE_CURRENT_SOURCE_DIR}/src/connection_session_codec.cpp")
+  add_library(cortex_embedded STATIC ${embedded_sources})
+  target_include_directories(cortex_embedded SYSTEM PUBLIC "${CORTEX_ARDUINOJSON_DIR}/src")
+  target_link_libraries(cortex_embedded PUBLIC cortex Threads::Threads)
+endif()
+
 if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
   include(CTest)
   if(BUILD_TESTING)
     add_executable(test_ordered_receive_window
       tests/test_ordered_receive_window/test_main.cpp)
-    target_include_directories(test_ordered_receive_window PRIVATE tests/include)
     target_link_libraries(test_ordered_receive_window PRIVATE cortex)
     add_test(NAME ordered_receive_window COMMAND test_ordered_receive_window)
+    set_tests_properties(ordered_receive_window PROPERTIES
+      WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
 
     add_executable(ordered_receive_window_example examples/ordered_receive_window/main.cpp)
     target_link_libraries(ordered_receive_window_example PRIVATE cortex)
     add_test(NAME ordered_receive_window_example COMMAND ordered_receive_window_example)
+
+    add_executable(test_connection_session_codec
+      tests/test_connection_session_codec/main.cpp)
+    target_link_libraries(test_connection_session_codec PRIVATE cortex_wire)
+    add_test(NAME connection_session_codec COMMAND test_connection_session_codec)
+    set_tests_properties(connection_session_codec PROPERTIES
+      WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
+
+    add_executable(test_settings tests/settings/main.cpp)
+    target_link_libraries(test_settings PRIVATE cortex)
+    add_test(NAME settings COMMAND test_settings)
+
+    add_executable(cortex_dimmer examples/dimmer/device.cpp)
+    target_link_libraries(cortex_dimmer PRIVATE cortex_wire)
+
+    if(TARGET cortex_embedded)
+      file(GLOB suites CONFIGURE_DEPENDS "tests/test_*/test_main.cpp")
+      foreach(source IN LISTS suites)
+        get_filename_component(directory "${source}" DIRECTORY)
+        get_filename_component(suite "${directory}" NAME)
+        if(NOT TARGET ${suite})
+          add_executable(${suite} "${source}")
+          target_link_libraries(${suite} PRIVATE cortex_embedded)
+          file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/scratch/${suite}/build")
+          add_test(NAME ${suite} COMMAND ${suite})
+          set_tests_properties(${suite} PROPERTIES
+            WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/scratch/${suite}")
+        endif()
+      endforeach()
+    endif()
+
+    find_program(DART_EXECUTABLE dart)
+    if(DART_EXECUTABLE)
+      add_test(NAME dimmer_journey
+        COMMAND "${DART_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/examples/dimmer/companion.dart"
+                "$<TARGET_FILE:cortex_dimmer>")
+      set_tests_properties(dimmer_journey PROPERTIES TIMEOUT 20)
+      add_test(NAME connection_session_codec_dart
+        COMMAND "${DART_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/dart/test/connection_session_codec_test.dart")
+    endif()
   endif()
 endif()
