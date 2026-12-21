@@ -46,7 +46,10 @@ cmake --build build-full
 ctest --test-dir build-full --output-on-failure
 ```
 
-See the [firmware guide](docs/firmware.md) and
+Try the [six runnable firmware examples](examples/firmware/README.md)
+individually with `ctest --test-dir build-full -R firmware_ -V`. They
+cover input, timers, bounded storage, console and logging, persistent
+settings, telemetry and frame checks. See the [firmware guide](docs/firmware.md) and
 [split Arduino example](examples/split_app/src/main.cpp) for input, time,
 diagnostics, console and storage. The [Flutter app](app/lib/main.dart)
 starts on a single “hello world!” screen. From `app/`, run `flutter pub get`

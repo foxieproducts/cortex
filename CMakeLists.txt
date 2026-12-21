@@ -69,6 +69,7 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
             WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/scratch/${suite}")
         endif()
       endforeach()
+      add_subdirectory(examples/firmware)
     endif()
 
     find_program(DART_EXECUTABLE dart)
