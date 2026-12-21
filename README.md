@@ -105,3 +105,11 @@ Original framework code is copyright Foxie Products, LLC and licensed
 under [MPL-2.0](LICENSE). See [provenance](PROVENANCE.md) and the
 [commercial integration guide](docs/commercial-integration.md) for the
 source and notice requirements that apply when distributing a product.
+
+## Virtual hardware testing
+
+With the full host build and Dart installed, run
+`ctest --test-dir build-full -R virtual_hardware -V`. This exercises
+time bounds, nested clocks, pin limits and history, then drives a second
+product's real debouncer from Dart. See the [virtual lamp](examples/virtual_hardware/)
+and the [session contract](docs/architecture.md#decision-4--virtual-hardware-executes-the-products-code).

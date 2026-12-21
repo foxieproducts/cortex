@@ -66,3 +66,35 @@ use the descriptors without compiling the store or console.
 - Move common sender recovery and revision assembly only once tests cover
   alternative transports. Keep firmware update policy, credentials and
   device-specific activation outside the portable codec.
+
+## Decision 4 — virtual hardware executes the product's code
+
+The [host session](../include/fxc/virtual_hardware.hpp) owns virtual time,
+input and output banks, a frame counter and a bounded chronological
+history. A product supplies the frame type, the fitted channels and its
+own step callback. Advancing by zero still calls the firmware once.
+Reversed absolute time and overflowing deltas reject the step before
+sampling input. A callback failure leaves time at the accepted instant.
+Nested scopes restore the enclosing manual clock. The host provider lock
+serializes sessions in one process.
+
+Time and frame capture are separate. A step can run input and timers
+without publishing an output frame. Call `BeginFrame` before assigning
+sequence fields and `Record` only after all consumers see a coherent
+frame. History capacity zero disables storage. A full buffer overwrites
+its oldest frame. Allocate history on the host only, size it for the
+product and clear product state when resetting the session.
+
+The [virtual lamp](../examples/virtual_hardware/device.cpp) connects an
+input bank to the production debounce code. Its [Dart journey](../examples/virtual_hardware/journey.dart)
+injects contact bounce, takes selected snapshots, checks history and
+opens a second isolated device. Each local child exchanges newline-delimited
+JSON objects with integer `id` and boolean `ok` responses. The host owns
+the request IDs, process lifetime, shutdown timeouts and working directory.
+The notification pipe can deliberately deliver a stale callback after
+cancellation. It does not synthesize application replies.
+
+A browser adapter can drive the C++ session directly without spawning a
+child process. The Dart process helper requires a native host. Product
+ABIs, endpoint names, physical geometry and interpretation of outputs
+stay with the adapter.

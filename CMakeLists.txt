@@ -70,10 +70,21 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
         endif()
       endforeach()
       add_subdirectory(examples/firmware)
+      add_executable(test_virtual_hardware tests/virtual_hardware/main.cpp)
+      target_link_libraries(test_virtual_hardware PRIVATE cortex_embedded)
+      add_test(NAME virtual_hardware COMMAND test_virtual_hardware)
+      add_executable(virtual_lamp examples/virtual_hardware/device.cpp)
+      target_link_libraries(virtual_lamp PRIVATE cortex_embedded)
     endif()
 
     find_program(DART_EXECUTABLE dart)
     if(DART_EXECUTABLE)
+      if(TARGET virtual_lamp)
+        add_test(NAME virtual_hardware_journey
+          COMMAND "${DART_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/examples/virtual_hardware/journey.dart"
+                  "$<TARGET_FILE:virtual_lamp>")
+        set_tests_properties(virtual_hardware_journey PROPERTIES TIMEOUT 30)
+      endif()
       add_test(NAME dimmer_journey
         COMMAND "${DART_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/examples/dimmer/companion.dart"
                 "$<TARGET_FILE:cortex_dimmer>")

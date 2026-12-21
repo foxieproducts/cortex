@@ -85,3 +85,18 @@ Consumers provide these separately and must retain their applicable
 licenses and notices. The new host firmware examples and Flutter starter
 are original Foxie Products, LLC software under MPL-2.0. Flutter and the
 Dart SDK remain external dependencies.
+
+## Virtual hardware
+
+The deterministic clock, time bounds, sampled pins, output capture and
+bounded chronological history in `include/fxc/virtual_hardware.hpp` adapt
+Foxie Products' VirtualLitch implementation at Litch commit
+`b1c6e406c9e9c09f39c879f9452700644685159b`. Reviewed sources include
+`src/virtual_litch_session.cpp`, its internal header, frame capture and
+production adapter. The process and notification helpers in
+`dart/lib/virtual_hardware.dart` derive from `app/test/virtual_litch/native_process.dart`
+and the notification pipe in `sdk_ble.dart` at the same revision. Review
+of the Foxie source history and the Litch MPL-2.0 grant found no copied
+SDK implementation. The platform plugin, board model, games, product ABI
+and individual scripts remain outside Cortex. The lamp and its tests are
+original Foxie Products, LLC software under MPL-2.0.
