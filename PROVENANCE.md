@@ -193,3 +193,39 @@ in `app/lib/src/services/litchcraft_frame_store_protocol.dart`. The Object
 framing C++ and Dart tests and host paired example are Foxie Products, LLC
 software under the Litch MPL-2.0 grant. No SDK, product schema, product policy,
 or third-party implementation is included.
+
+## Bluetooth ownership and connection epochs
+
+`include/fxc/owner_pairing.hpp` and its included template implementation adapt
+the durable pairing, unpair, orphan cleanup and additional-peer journal state
+machine from Litch's `include/modules/board_owner_pairing_controller.hpp`,
+`src/board_owner_pairing_controller.cpp`, `src/board_owner_pairing_add.cpp`
+and `src/board_owner_pairing_persistence.cpp` at commit
+`53b3a64f02dbc0dd9bab089e65aebbdf5153754b`. `Profile` supplies the protocol
+and persistence types, peer inventory and physical-input bounds. Native
+security, persistence I/O and product-specific authorization remain in the
+consumer adapter. The source history includes Foxie Products' initial release
+(`ff032704f91c556eec155443072f345906764d44`) and owner custody changes
+(`0b3f427`). The Litch `LICENSE` and `THIRD_PARTY_NOTICES.md` identify this
+code as original Foxie Products, LLC software under MPL-2.0; no NimBLE,
+ArduinoJson, product policy or third-party implementation is included.
+
+`include/fxc/connection_epoch.hpp` adapts the two atomic connection epochs and
+CCCD subscription projection in `src/ble_settings.cpp` and
+`src/ble_settings_read_write.cpp` at the same pin. It keeps the activation
+race test hook at the projection window and injects the product's tracked
+control cleanup at the original point after epoch activation. The class has no
+BLE SDK or product callbacks beyond those explicit hook seams.
+
+The standalone owner-pairing profile, state-machine tests, connection-epoch
+tests and second-consumer example are original Foxie Products, LLC software
+under MPL-2.0. The separately maintained `include/fxc/pairing_wire.hpp` and
+`tests/pairing_wire/main.cpp` derive from Litch's
+`include/modules/owner_pairing_session_wire.hpp` at the same commit. The
+portable Dart helpers `dart/lib/bluetooth_recovery.dart`,
+`dart/lib/bluetooth_link.dart` and `dart/lib/owner_pairing.dart` derive from
+Litch's `app/lib/src/services/bluetooth_pairing_recovery.dart`,
+`app/lib/src/services/litch_ble_service.dart`,
+`app/lib/src/models/owner_pairing_session.dart` and
+`app/lib/src/services/owner_pairing_session.dart` at that pin. Their test is
+`dart/test/bluetooth_test.dart`.

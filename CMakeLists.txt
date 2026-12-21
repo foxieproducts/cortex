@@ -63,6 +63,22 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
     target_link_libraries(test_object_framing PRIVATE cortex)
     add_test(NAME object_framing COMMAND test_object_framing)
 
+    add_executable(test_owner_pairing tests/owner_pairing/main.cpp)
+    target_link_libraries(test_owner_pairing PRIVATE cortex)
+    add_test(NAME owner_pairing COMMAND test_owner_pairing)
+
+    add_executable(owner_pairing_example examples/owner_pairing/main.cpp)
+    target_link_libraries(owner_pairing_example PRIVATE cortex)
+    add_test(NAME owner_pairing_example COMMAND owner_pairing_example)
+
+    add_executable(test_connection_epoch tests/connection_epoch/main.cpp)
+    target_link_libraries(test_connection_epoch PRIVATE cortex)
+    add_test(NAME connection_epoch COMMAND test_connection_epoch)
+
+    add_executable(test_pairing_wire tests/pairing_wire/main.cpp)
+    target_link_libraries(test_pairing_wire PRIVATE cortex)
+    add_test(NAME pairing_wire COMMAND test_pairing_wire)
+
     add_executable(test_ota_transaction tests/ota_transaction/main.cpp)
     target_link_libraries(test_ota_transaction PRIVATE cortex)
     add_test(NAME ota_transaction COMMAND test_ota_transaction)
@@ -140,6 +156,8 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
         COMMAND "${DART_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/examples/object_transfer/companion.dart"
                 "$<TARGET_FILE:object_transfer_receiver>")
       set_tests_properties(object_transfer_companion PROPERTIES TIMEOUT 20)
+      add_test(NAME bluetooth_dart
+        COMMAND "${DART_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/dart/test/bluetooth_test.dart")
     endif()
   endif()
 endif()

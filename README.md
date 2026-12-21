@@ -28,6 +28,8 @@ dart examples/dimmer/companion.dart ./build/cortex_dimmer
 
 The [State synchronization guide](docs/state-sync.md) documents the generic v4 sender, fixed fragment publisher, revision assembler and a second-product example that exchanges actual C++ packet bytes with Dart.
 
+The [Bluetooth guide](docs/bluetooth.md) covers durable owner-pairing state, checked peer inventory, receipt release, and the connection-epoch subscription projection without embedding a BLE SDK or product policy.
+
 The [simulated device](examples/dimmer/device.cpp) owns a brightness
 descriptor, ordered commands and a small host file. Its companion discovers
 the device, reads the allowed range, changes brightness, loses a reply and
