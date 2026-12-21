@@ -39,5 +39,14 @@ int main() {
     if (!pins.Read(1, out) || out != 0) return 8;
     if (first.Advance(1, Status::Overflow, [] { return Status::Stopped; }) != Status::Stopped ||
         first.NowMs() != 8) return 9;
+    // A worker can own the manual provider outside an individual step,
+    // reading it to start a timed operation between two device callbacks.
+    fxc::ScopedMillisProviderOverride worker(&fxc::ManualMillisProvider);
+    fxc::ManualMillis::SetNowMs(40000);
+    first.Reset();
+    if (first.Advance(0, Status::Overflow, tick) != Status::Ok || fxc::Millis() != 0) return 10;
+    const auto started = fxc::Millis();
+    if (first.Advance(50, Status::Overflow, tick) != Status::Ok ||
+        fxc::Millis() - started != 50) return 11;
     return 0;
 }

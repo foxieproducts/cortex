@@ -75,7 +75,9 @@ history. A product supplies the frame type, the fitted channels and its
 own step callback. Advancing by zero still calls the firmware once.
 Reversed absolute time and overflowing deltas reject the step before
 sampling input. A callback failure leaves time at the accepted instant.
-Nested scopes restore the enclosing manual clock. The host provider lock
+Nested scopes restore the enclosing manual clock. Leaving the outermost
+scope restores the previous provider and retains the last manual timestamp
+for firmware workers that use it between steps. The host provider lock
 serializes sessions in one process.
 
 Time and frame capture are separate. A step can run input and timers

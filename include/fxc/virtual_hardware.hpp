@@ -17,11 +17,18 @@ class ScopedTime final {
   public:
     explicit ScopedTime(uint32_t now)
         : provider_(&ManualMillisProvider), previous_(ManualMillis::NowMs()) {
+        ++depth_;
         ManualMillis::SetNowMs(now);
     }
-    ~ScopedTime() { ManualMillis::SetNowMs(previous_); }
+    ~ScopedTime() {
+        // A firmware worker may read the manual source between top-level
+        // steps. Leave it at the device instant, as on a running board.
+        if (--depth_ != 0) ManualMillis::SetNowMs(previous_);
+    }
 
   private:
+    // Native provider overrides hold the recursive lock for the whole scope.
+    inline static size_t depth_ = 0;
     ScopedMillisProviderOverride provider_;
     uint32_t previous_;
 };
