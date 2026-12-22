@@ -40,6 +40,18 @@ Products should use `readOtaEvidence` only with a fresh channel and their own
 proof predicate. `OtaRetryBudget` is scoped to one action and replenishes only
 when a strictly newer resume prefix has been accepted and confirmed.
 
+Use `onDiagnosticSnapshot` for bounded local transfer observations. The
+[diagnostics schema](../dart/lib/ota_update_diagnostics.dart) excludes
+device identifiers, file names and digests. Observer failures cannot change
+the transfer result. Only the product can decide whether the new image booted.
+
+With the [native file adapter](../dart/lib/storage_io.dart), persist the
+first intent with `createIntent`. To admit a successor, serialize writers
+and call `replaceIntent` with a callback that rereads the expected primary
+after flushing the stage. Throw on a mismatch. The primary and the staged
+evidence then survive for product recovery. Never release an intent based
+only on a transport receipt or a local timer.
+
 Run the C++ and Dart examples and tests with the standalone CMake project:
 
 ```sh

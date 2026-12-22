@@ -37,6 +37,35 @@ establish durability. Report completion and actual storage errors from
 the owning writer. Restrict reformat and clear callbacks to explicitly
 authorized recovery paths.
 
+## Migrate a settings and console consumer
+
+1. Pin a reviewed revision. Keep `include/fxc`, the selected `src` files,
+   internal headers, license and provenance together. In PlatformIO the
+   local library can live under `lib/cortex/`. Use C++17 for both native
+   and device builds and pin ArduinoJson 6.21.5 in both environments.
+2. Change the include prefix to `fxc/` and qualify public symbols with
+   `fxc::`. Define category numbers in the consumer. Preserve the previous
+   numeric IDs, key names, field types, defaults, flags and order. Convert
+   a scoped category to `uint8_t` explicitly at the descriptor boundary.
+3. Keep the migration hook separate from the validation hook. A scrubber
+   takes `(JsonDocument& doc, fxc::SettingsRemovedKeys* removed)`. Before
+   removing a corrupt top-level key, record it when the pointer is present.
+   Leave the pointer unused for simple clamping. The store can recover a
+   removed value from an alternate file only when the removal was recorded.
+4. Test a real old document, malformed primary, interrupted write and an
+   unavailable filesystem before allowing writes. An unreadable primary
+   alone never authorizes seeding defaults or importing legacy data. Check
+   RAM and serialized size against the limits in `settings_store.hpp`.
+5. Preserve the transport and command callbacks. Replay commands with
+   `MemoryConsoleTransport` and manual time before binding an Arduino
+   stream. Add session transport and OTA separately if the product needs them.
+
+The [split app](../examples/split_app/src/app_settings.cpp) demonstrates
+the two settings callbacks. Its small synchronous example does not set a
+deadline for a product loop. When an asynchronous sink is installed,
+`SaveNow()` means the request was accepted. Use the writer's completion
+to decide when dependent work may advance.
+
 ## Port to a board
 
 Compile only the needed source files from `src/` with the public include

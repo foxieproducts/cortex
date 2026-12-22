@@ -74,3 +74,14 @@ raced that window. Product cleanup and test coordination remain caller-owned.
 
 Build and run the standalone owner, epoch, and pairing wire tests with the
 normal Cortex CMake and CTest commands in the [README](../README.md).
+
+## Reconnect with physical consent
+
+A saved-owner reconnect normally verifies only. If a user explicitly selects
+a changed transport identifier, a product may opt into
+`allowVerifiedOwnerPhysicalPairing` for that attempt. Require the expected
+identity on the current link before beginning. The peer must still authorize
+a physical add-peer flow and report readiness for the matching attempt.
+A missing identity half, changed identity, refusal or retired link cannot
+authorize access. Keep the choice of device and any saved-record update
+in the product.

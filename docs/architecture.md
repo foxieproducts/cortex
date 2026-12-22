@@ -58,6 +58,24 @@ own callbacks, platform dependencies, schemas and commands. Storage
 recovery and confirmation are explicit owner decisions. A product can
 use the descriptors without compiling the store or console.
 
+## Platform dependencies
+
+| Component | Portable entry point | Adapter and limits |
+| --- | --- | --- |
+| Time and inputs | `MillisProvider`, manual time, debounce callbacks | `src/millis.cpp` selects Arduino ticks or a steady host clock. Host overrides serialize through a recursive mutex. GPIO sampling and loop deadlines belong to the product. |
+| Commands and logs | Memory console transport, bounded callbacks and line buffer | The stream adapter needs Arduino. The ESP32 logger uses FreeRTOS synchronization and optional RTC storage. Host logging uses a mutex. Choose the output sink, privileges and queue budget in the consumer. |
+| Persistence | [Storage transaction](storage.md) with caller-supplied operations | The store uses ArduinoJson 6.21.5. The ESP32 adapter uses partition reads, VFS and LittleFS. Host file tests exercise transaction order only. A different filesystem must define its own rename, flush and recovery behavior. |
+| Transport | Byte codec, windows, grants, receipts and link epochs | The product owns discovery, radio callbacks, pairing prompts, native keys and disconnect. There is no implicit BLE or Wi-Fi startup. |
+| Updates and faults | Image reader, transaction backend, progress events and retained record | Partition choice, bootloader checks, panic capture, reset reason and RAM region validation require a target adapter. |
+| Companion and simulation | Pure Dart session, assembler and update sender, C++ virtual session | `storage_io.dart` and `virtual_hardware.dart` import `dart:io`. Browser clients supply their own byte stream, storage and session lifecycle. |
+
+Select the narrow header or Dart library first. Including `fxc/core.hpp`
+pulls in the console and settings declarations and therefore ArduinoJson.
+The ESP32 service sources use the Arduino framework even in an ESP-IDF
+component build. A bare ESP-IDF consumer can select the portable subset
+and supply its own adapters. Keep hardware timing and control loops outside
+the console, file writer, update and simulation callbacks.
+
 ## Remaining platform work
 
 - Measure image size, stack, heap, latency and recovery under load on
