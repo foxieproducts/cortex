@@ -1,120 +1,33 @@
-# Architecture and migration decisions
+# Choosing components and porting to a board
 
-## Dependencies
+Start with one operation your device must support. For a dimmer, the app asks for 75%, the device validates the request and drives its output, and the app reads the new brightness. Saving 75% for the next boot may take longer. Give the command result, reported state and durable save separate meanings in your product contract.
 
-Product code owns the meaning of a command. It composes optional services
-and platform implementations. A service may use portable utilities and its
-own narrow transport or storage contract. The portable code must build on
-its own, without product headers or an SDK.
+## Choose a dependency boundary
 
-| Layer | Initial boundary | What stays outside |
+| Component | What you get | What you supply |
 | --- | --- | --- |
-| Portable C++ | Borrowed byte views and bounded ordered delivery | Threads, timers, BLE, filesystem and product opcodes |
-| Transport adapters | Validate the envelope and supply complete packets and receipts | Domain decisions and device policy |
-| Optional services | Settings metadata, validation, persistence and revision synchronization | Particular keys, screens, storage layout and migration decisions |
-| Companion | Peer codecs, recovery and state assembly | Navigation, identity, branding and custom workflows |
-| Simulation | Scripted events, repeatable clocks and dropped packets | Physical product geometry and real peripherals |
+| `cortex` | C++17 include path and compile features. Individual headers provide bounded containers, receive windows, settings descriptors and transaction state machines. | Storage lifetimes, memory budgets and callbacks required by the headers you select |
+| `cortex_wire` | Compiled [v4 packet codec](../src/connection_session_codec.cpp) plus `cortex` | A transport that delivers complete packets, a session endpoint, topics and command meanings |
+| `cortex_embedded` | Optional host build of the additional services in `src/` | ArduinoJson 6.21.5, threads and a host filesystem |
+| [Board services](../examples/split_app/README.md) | Clock, stream console, logging and settings storage for the initial ESP32-S3 integration | Board configuration, pins, partitions, permissions and an update loop |
+| [Dart library](companion.md) | Session sender, state assembly, transfer and recovery helpers | Platform transport, peer selection, schema, user interaction and persistence policy |
 
-The portable headers, session codec, embedded services, generic Dart
-connection sender, revision assembler and host simulation are implemented.
-Radio ownership and product-specific recovery policy remain with the
-consumer. The starter app has no automatic device behavior.
+The first two CMake targets need no ESP SDK. Include individual headers to control dependencies. The [umbrella header](../include/fxc/core.hpp) also brings in optional services. The host build exercises their logic. It does not configure an MCU toolchain.
 
-## Decision 1 — retain the proven receive state machine
+## Port the smallest useful slice
 
-Out-of-order arrival and confirmed delivery are different events. Reusing
-a slot immediately after applying a command loses the information needed to
-answer a retry. The receiver retains the payload and terminal disposition
-until confirmation. A bounded bitmap supports up to 64 slots. The static
-capacity controls memory and the negotiated capacity controls backpressure.
-This decision keeps storage and scheduling visible to embedded callers.
+1. Compile [the codec](../src/connection_session_codec.cpp) with `include/` on the include path and C++17 enabled. Start with the [shared packet vectors](../protocol/connection_session_v4.csv). Keep the same byte order and packet bounds on both sides.
+2. Adapt your link to deliver one complete packet at a time. A byte stream needs its own packet boundaries. Choose a packet maximum that both endpoints can actually send and receive. Define who owns the buffers until each write completes.
+3. Supply a wrapping monotonic millisecond clock for timer users. The [reference clock](../src/millis.cpp) uses host or Arduino facilities. If your port defines `uint32_t fxc::Millis()` itself, leave that source out and provide any test hooks you use. The [portable consumer](../tests/portable_consumer/main.cpp) exercises rollover without board headers.
+4. Add peripheral and storage drivers as needed. The supplied Arduino logger uses FreeRTOS, crash reporting reads ESP reset and heap information, and the settings backend uses ESP partition APIs and LittleFS. Select sources individually on another board. Keep the [storage transaction](../include/fxc/storage.hpp) and supply backend operations with equivalent error and durability guarantees. Heap metrics are optional.
+5. Verify bounds, callback lifetimes, disconnects, full storage and power loss on your target. ESP32-S3 is currently the only supported physical target. Passing host tests alone does not qualify a new board.
 
-## Adding a platform
+Keep your command table, authorization rules, settings schema, boot acceptance checks and UI in product files. Dependencies should point from those files into Cortex. This lets two products share a transport while choosing different hardware, policies and interfaces.
 
-Start with the existing C++17 headers and run the same command traces
-on host and target. Serialize calls at the adapter boundary. Supply the
-platform's packet validation, connection lifecycle and token generation
-outside the window. Exercise loss, reordering, duplicate mutation, stale
-tokens, delayed completion and sequence exhaustion. Compare object size,
-image size, stack and latency before adding a callback, task or allocation.
-An adapter for a browser or simulator should deliver the same bytes to
-the real receiver and use explicit events for time and disconnection.
+## Test without a board
 
-## Decision 2 — share the envelope and keep payloads local
+Configure the [optional host services](../examples/firmware/README.md) with Dart on your path, then run `ctest --test-dir build-services -R virtual_hardware --output-on-failure`.
 
-C++ and Dart read one corpus of 53 valid and invalid packets. The envelope
-owns the version, size, control layout, token and sequence rules. The
-receiver checks negotiated limits and the product decides whether the
-operation makes sense. A borrowed packet must be retained or copied before
-its input is reused. The dimmer uses the same envelope with its own
-brightness command, category ID and four-byte state.
+Use [virtual hardware](../include/fxc/virtual_hardware.hpp) to advance time, change inputs and capture outputs. The [lamp example](../examples/virtual_hardware/) connects a native process to a Dart test. Replace the lamp’s inputs and outputs with your own adapters and exercise the same decision code you run on the device.
 
-## Decision 3 — keep services selectable
-
-`fxc` is the public namespace. The portable headers and wire codec have no
-ArduinoJson requirement. The embedded services retain their existing
-compile-time separation of host and Arduino code. Consumers supply their
-own callbacks, platform dependencies, schemas and commands. Storage
-recovery and confirmation are explicit owner decisions. A product can
-use the descriptors without compiling the store or console.
-
-## Platform dependencies
-
-| Component | Portable entry point | Adapter and limits |
-| --- | --- | --- |
-| Time and inputs | `MillisProvider`, manual time, debounce callbacks | `src/millis.cpp` selects Arduino ticks or a steady host clock. Host overrides serialize through a recursive mutex. GPIO sampling and loop deadlines belong to the product. |
-| Commands and logs | Memory console transport, bounded callbacks and line buffer | The stream adapter needs Arduino. The ESP32 logger uses FreeRTOS synchronization and optional RTC storage. Host logging uses a mutex. Choose the output sink, privileges and queue budget in the consumer. |
-| Persistence | [Storage transaction](storage.md) with caller-supplied operations | The store uses ArduinoJson 6.21.5. The ESP32 adapter uses partition reads, VFS and LittleFS. Host file tests exercise transaction order only. A different filesystem must define its own rename, flush and recovery behavior. |
-| Transport | Byte codec, windows, grants, receipts and link epochs | The product owns discovery, radio callbacks, pairing prompts, native keys and disconnect. There is no implicit BLE or Wi-Fi startup. |
-| Updates and faults | Image reader, transaction backend, progress events and retained record | Partition choice, bootloader checks, panic capture, reset reason and RAM region validation require a target adapter. |
-| Companion and simulation | Pure Dart session, assembler and update sender, C++ virtual session | `storage_io.dart` and `virtual_hardware.dart` import `dart:io`. Browser clients supply their own byte stream, storage and session lifecycle. |
-
-Select the narrow header or Dart library first. Including `fxc/core.hpp`
-pulls in the console and settings declarations and therefore ArduinoJson.
-The ESP32 service sources use the Arduino framework even in an ESP-IDF
-component build. A bare ESP-IDF consumer can select the portable subset
-and supply its own adapters. Keep hardware timing and control loops outside
-the console, file writer, update and simulation callbacks.
-
-## Remaining platform work
-
-- Measure image size, stack, heap, latency and recovery under load on
-  ESP32-S3. Exercise power interruption and filesystem exhaustion separately.
-- Test a real radio adapter and browser transport against the same traces.
-- Exercise the generic Dart sender with alternative transports. Keep
-  firmware update policy, credentials and device-specific activation outside
-  the portable codec.
-
-## Decision 4 — virtual hardware executes the product's code
-
-The [host session](../include/fxc/virtual_hardware.hpp) owns virtual time,
-input and output banks, a frame counter and a bounded chronological
-history. A product supplies the frame type, the fitted channels and its
-own step callback. Advancing by zero still calls the firmware once.
-Reversed absolute time and overflowing deltas reject the step before
-sampling input. A callback failure leaves time at the accepted instant.
-Nested scopes restore the enclosing manual clock. Leaving the outermost
-scope restores the previous provider and retains the last manual timestamp
-for firmware workers that use it between steps. The host provider lock
-serializes sessions in one process.
-
-Time and frame capture are separate. A step can run input and timers
-without publishing an output frame. Call `BeginFrame` before assigning
-sequence fields and `Record` only after all consumers see a coherent
-frame. History capacity zero disables storage. A full buffer overwrites
-its oldest frame. Allocate history on the host only, size it for the
-product and clear product state when resetting the session.
-
-The [virtual lamp](../examples/virtual_hardware/device.cpp) connects an
-input bank to the production debounce code. Its [Dart journey](../examples/virtual_hardware/journey.dart)
-injects contact bounce, takes selected snapshots, checks history and
-opens a second isolated device. Each local child exchanges newline-delimited
-JSON objects with integer `id` and boolean `ok` responses. The host owns
-the request IDs, process lifetime, shutdown timeouts and working directory.
-The notification pipe can deliberately deliver a stale callback after
-cancellation. It does not synthesize application replies.
-
-A browser adapter can drive the C++ session directly without spawning a
-child process. The Dart process helper requires a native host. Product
-ABIs, endpoint names, physical geometry and interpretation of outputs
-stay with the adapter.
+Start with a known clock and an empty queue. Inject an input edge, advance to just before and just after its deadline, and compare captured output. Repeat with a lost reply and a reconnect. Check the final state and the number of physical actions requested. A duplicated toggle can leave the app and device in agreement while still operating the actuator twice.

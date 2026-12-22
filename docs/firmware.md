@@ -1,9 +1,21 @@
 # Building firmware with Cortex
 
-Include a single public header as `#include <fxc/button.hpp>` or use
-`<fxc/core.hpp>` for the embedded services. All API names live in `fxc`.
-See the [build commands](../README.md) for the host suite. The CMake
-targets are additive. No application, device driver or task starts itself.
+Choose the smallest set of services your product needs. For example, a device with its own scheduler and storage can use the v4 codec and bounded containers without linking the Cortex runtime.
+
+## Add Cortex to your build
+
+Place a pinned copy of Cortex under `vendor/cortex`. In a CMake project with an existing `device` target, add
+
+```cmake
+add_subdirectory(vendor/cortex)
+target_link_libraries(device PRIVATE cortex_wire)
+```
+
+This provides the C++17 compile requirement, public headers and v4 codec. Link only `cortex` for header-only components. Include individual headers such as `<fxc/setting_descriptor.hpp>`. The convenience header `<fxc/core.hpp>` includes the settings store and requires ArduinoJson.
+
+For the optional host services, set `CORTEX_ARDUINOJSON_DIR` to the root of an ArduinoJson 6.21.5 checkout at configure time and link `cortex_embedded`. See the [six runnable examples](../examples/firmware/README.md) for a complete build. For an ESP32-S3 project, use the [board example](../examples/split_app/README.md) and your board toolchain.
+
+## Assign responsibility for each service
 
 | Need | Starting point | What the firmware supplies |
 | --- | --- | --- |
@@ -16,7 +28,7 @@ targets are additive. No application, device driver or task starts itself.
 | Output and integrity | [RGB](../include/fxc/rgb.hpp), [frame hash](../include/fxc/frame_hash.hpp), [CRC](../include/fxc/checksum.hpp) | Frame layout, changed-frame handling and actual output |
 | Packet delivery | [Wire](../include/fxc/connection_session_codec.hpp), [window](../include/fxc/ordered_receive_window.hpp) | Negotiation, stream identities, acknowledgements and command policy |
 
-## Wire a product
+## Initialize the device and run the loop
 
 Start with the [split example](../examples/split_app/src/app.cpp). Assign
 the button pin and polarity for your board. Initialize logging, provide
@@ -37,14 +49,13 @@ establish durability. Report completion and actual storage errors from
 the owning writer. Restrict reformat and clear callbacks to explicitly
 authorized recovery paths.
 
-## Migrate a settings and console consumer
+## Upgrade a device with existing settings
 
 1. Pin a reviewed revision. Keep `include/fxc`, the selected `src` files,
    internal headers, license and provenance together. In PlatformIO the
    local library can live under `lib/cortex/`. Use C++17 for both native
    and device builds and pin ArduinoJson 6.21.5 in both environments.
-2. Change the include prefix to `fxc/` and qualify public symbols with
-   `fxc::`. Define category numbers in the consumer. Preserve the previous
+2. Define category numbers in the product. Preserve the previous
    numeric IDs, key names, field types, defaults, flags and order. Convert
    a scoped category to `uint8_t` explicitly at the descriptor boundary.
 3. Keep the migration hook separate from the validation hook. A scrubber
@@ -66,7 +77,7 @@ deadline for a product loop. When an asynchronous sink is installed,
 `SaveNow()` means the request was accepted. Use the writer's completion
 to decide when dependent work may advance.
 
-### Check the storage budget before switching libraries
+## Size the settings store
 
 Use the largest saved configuration you intend to accept, including old
 keys and strings. Load it through the file reader so ArduinoJson owns the
@@ -82,21 +93,11 @@ Check the following limits independently.
 | Recovery scratch | 9,600 bytes | Embedded scrubbers that report removed keys need a separate document passed to `Load(&scratch)`. Keep it off a small task stack. |
 
 These defaults come from [settings_store.hpp](../include/fxc/settings_store.hpp).
-The old pool size alone cannot tell you whether a file will fit. Test
+Pool capacity and serialized file size measure different things. Test
 with the target's pointer size and ArduinoJson configuration. Treat
 `FileTooLarge` and `ResourceExhausted` as read failures. Keep the
 original files available. Check `IsLoadRepairPending()` and
 `GetLastError()` even when `Load()` succeeds, since the active document
 may have come from a backup.
 
-## Port to a board
-
-Compile only the needed source files from `src/` with the public include
-directory. The host CMake target uses threads and a local filesystem.
-Arduino builds select Arduino clock, stream, LittleFS and ESP32/FreeRTOS
-paths at compile time. The embedded services use ArduinoJson 6.21.5.
-Define `FXC_LOG_RTC_SLOW` on a supported target to place buffered lines
-in RTC slow memory. The indices reset on each boot. Measure capacity and
-stack headroom with the target's largest settings document and actual
-callback captures. Consult [architecture](architecture.md) before
-changing platform boundaries.
+For recovery decisions, see [settings storage](storage.md). For SDK dependencies and clock replacement, see [porting to a board](architecture.md).

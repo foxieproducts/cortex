@@ -1,55 +1,29 @@
-# Shipping a product with Cortex
+# Distribute firmware and apps that include Cortex
 
-Foxie Products, LLC licenses original Cortex software under [MPL-2.0](../LICENSE).
-The repository is private during development. Repository access and permission
-to redistribute the covered source are separate questions. Review the
-[provenance record](../PROVENANCE.md) before choosing files for a product.
+Foxie Products, LLC licenses original Cortex software under the [Mozilla Public License 2.0](../LICENSE). Review the [source provenance](../PROVENANCE.md) and the terms for each external dependency. This guide covers common integration decisions. Consult counsel about your specific distribution.
 
-## Keep the boundary at source files
+## Keep product code in separate files
 
-Compile the Cortex headers as supplied. Put device policy, commands, hardware
-bindings, credentials and proprietary algorithms in product-owned files. Call
-Cortex through its public API. Keep fixes to Cortex in its own files and
-submit them upstream where practical. A new file containing copied covered
-code can itself be a Modification under section 1.10. Moving code into a
-different directory or changing its namespace does not change its license.
+You can statically link Cortex into firmware or include it in an app alongside separately authored proprietary files. The MPL applies at the file level. Keep drivers, product rules, credentials, screens and private algorithms in their own files and call Cortex through its interfaces. Changes to covered files, including templates and inline functions, stay covered. A new file containing copied covered code can also be a modification. Review generated and amalgamated sources carefully. See [MPL sections 1.7, 1.10 and 3.3](https://www.mozilla.org/en-US/MPL/2.0/) and [Mozilla’s FAQ](https://www.mozilla.org/en-US/MPL/2.0/FAQ/).
 
-A larger work may statically link Cortex and separately authored proprietary
-files. Those separate files can keep their own terms. Changes to covered
-files, including templates and inline functions, remain covered. Do not put
-confidential product logic in such files. Review generated code, amalgamated
-sources and copied snippets individually before distribution. Other libraries
-may impose independent obligations, including relinking requirements.
+## Make the covered source available
 
-## Before distributing firmware or an application externally
+When distributing executable form outside your organization, make the corresponding covered source available under the MPL, including your changes in the preferred editable form. Tell recipients how to obtain it by reasonable means in a timely manner, at no more than the cost of distribution. Preserve applicable notices and explain how to obtain the license. Your executable terms must preserve recipients’ rights to the covered source. See [MPL sections 3.1–3.4](https://www.mozilla.org/en-US/MPL/2.0/).
 
-1. Record the exact upstream commit, paths, license, notices and any local
-   modifications. Preserve existing copyright, patent, warranty and attribution
-   notices. Check third-party grants independently. Hold a file if its origin
-   or redistribution rights are unclear.
-2. Associate each shipped binary's SHA-256 and product version with the actual
-   covered source used to build it. Include local changes in the preferred
-   editable form. Supply the MPL text and identify covered files. Keep the
-   source available under the MPL. A tag that can move is insufficient as a
-   build record.
-3. Tell recipients how to obtain that source by reasonable means in a timely
-   manner, at no more than the cost of distribution. Ship the source with
-   the download or give recipients a working source link in the updater,
-   notices or accompanying documentation. A private Git URL inaccessible to
-   recipients cannot serve as the only route.
-4. Check the source as a recipient without developer credentials. Compare
-   hashes with the release record. Verify that binary terms do not restrict
-   recipients' rights in the covered source. Repeat for beta, factory, OTA
-   and app distributions, and keep earlier versions identifiable.
+Provide the source with the download or give recipients a working link in accompanying notices, the app or the updater. A repository that requires credentials the recipient lacks cannot be the sole source location. Check third-party licenses separately for additional obligations.
 
-Example notice to complete before shipping
+## Match each binary to its source
 
-> This product includes Foxie Cortex under the Mozilla Public License 2.0.
-> The covered source for build [version and binary digest], including our
-> changes, and a copy of the license are available at [recipient-accessible
-> location].
+A practical release process is to record the following for each factory image, OTA update and app build.
 
-Internal use alone does not trigger the MPL's external distribution duties.
-Review transfers to other organizations, additional contractual restrictions
-and other licenses with counsel. See [MPL sections 1 and 3](https://www.mozilla.org/MPL/2.0/)
-and [Mozilla's FAQ, especially Q8–Q11](https://www.mozilla.org/MPL/2.0/FAQ/).
+- Product version, build number and binary digest.
+- Exact Cortex revision, selected files and local changes.
+- Covered source location, license text and notices for the versions included.
+
+Try the download with recipient-level access. Compare the retrieved files with the ones used to build that version. Keep earlier source versions identifiable when newer releases replace the default download.
+
+Example notice for a product’s license screen
+
+> This product includes Foxie Cortex under the Mozilla Public License 2.0. The covered source for build VERSION, including our changes, and the license are available at SOURCE_URL.
+
+Replace both placeholders with the actual build and a recipient-accessible location.

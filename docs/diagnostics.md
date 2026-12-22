@@ -1,62 +1,31 @@
-# Portable diagnostics
+# Collect diagnostics and crash reports
 
-Cortex provides small fixed-capacity pieces for support and diagnostic data.
-The consumer owns product enums, records, permissions, storage and transport.
+Start with the smallest report that can answer a support question. For a failed save, collect health counters first. Request action history if you need to reconstruct the sequence. Ask for crash evidence only when the user opts in and the current connection has permission.
 
-`fxc::ConsoleInputBuffer<Capacity>` is a bounded character ring. Ordinary
-`Enqueue` writes what fits. `BeginStagedRecord`, `AppendStaged` and
-`CommitStagedRecord` let a transport assemble a complete record without
-exposing a partial command to the reader. `DiscardStagedRecord` abandons the
-pending record. The default capacity is 256 bytes.
+## Budget the device buffers
 
-`fxc::SupportActionHistory<Action, Kind, Origin, Outcome, Limit,
-DefaultOrigin>` keeps a bounded, ordered action history. The consumer defines
-the types and supplies a monotonic millisecond clock. A sequence returned by
-`Begin` can be updated with `SetKind` and settled once with `Finish`; stale or
-evicted sequences cannot modify newer entries. The sixth template argument
-sets the default origin without storing it in each history object.
+The [snapshot encoders](../include/fxc/support_snapshot.hpp) write into caller-owned storage. Treat a zero-length result as a failed encode.
 
-`fxc::support_snapshot::EncodePublic` writes the stable 106-byte public
-health capsule. `EncodeHistory` writes an 80-byte header followed by up to 20
-20-byte action rows. Both return zero when the destination is too short.
-`EncodeIncident` uses consumer-provided progress and crash callbacks. The
-progress callback must write exactly 54 bytes for each of the two progress
-records. The normal incident is 136 bytes; a valid, opted-in request may append
-the 44-byte crash evidence record. The helper checks output size and progress
-record widths before querying retained crash evidence.
+| Encoder | Space required | Inputs |
+| --- | --- | --- |
+| `EncodePublic` | 106 bytes | Public health fields |
+| `EncodeHistory` | 80 bytes plus 20 bytes per action, up to 20 actions | Counters and bounded history |
+| `EncodeIncident` | 136 bytes, plus 44 bytes for optional crash evidence | Two progress records of exactly 54 bytes each, plus an authorized crash callback |
 
-`fxc::crash_record` supplies the fixed retained evidence layout and checksum
-operations. `Publish` commits an evidence record, `Valid` checks panic state,
-ELF identity and checksum, and `Consume` copies only valid evidence while
-clearing the retained magic in all cases. The target owns panic hooks and
-retained-memory placement.
+Record actions in [SupportActionHistory](../include/fxc/support_history.hpp) with a monotonic clock. Keep the sequence from `Begin` and use it for `SetKind` and `Finish`. A late result for an evicted action cannot change its replacement. Choose a capacity for the events you need to retain.
 
-`fxc::SupportTransfer<Capacity>` holds one bounded support reply and pumps one
-fragment only when the consumer's epoch and access predicate allows it and the
-transport has credit. The consumer supplies public/private opcodes and the
-permission predicate. `Reset` discards the pending reply while preserving the
-outgoing fragment revision; it does not wipe memory or control the request
-identity.
+The target supplies the panic hook and retained memory. [Crash records](../include/fxc/crash_record.hpp) use `Publish` to commit evidence. `Consume` checks panic status, ELF identity and checksum, copies only valid evidence and clears the retained magic even on failure. Keep the validated copy for later collection according to your retention policy.
 
-The standalone Dart helpers separate collection lifetime, access policy and
-decoding. Finish a `SupportCollector` scope in `finally`; when a native call
-outlives the scope, wait for its late native drain before starting another
-collection. `SupportReader` checks both `privateAllowed` and `isActive` while
-collecting private incident data. Crash evidence requires explicit request
-opt-in and still passes the platform validators before it is exposed. A
-`TraceCodec` applies bounded record encoding and field filtering, while
-`ConsoleLineDecoder` only turns incoming bytes into lines and prefixes; each
-consumer remains responsible for its own storage and field policy.
+## Send a report safely
 
-The standalone diagnostics test exercises these pieces. The example uses an
-independent dimmer-shaped consumer. With Dart 3.6+ available, CTest also passes
-the example executable to the Dart test, which decodes the actual C++ public,
-history and incident packet bytes:
+Use [SupportTransfer](../include/fxc/support_transfer.hpp) to hold one reply. Check the connection epoch, access policy and transport credit before each fragment. Cancel the pending reply with `Reset` when access ends. Reset preserves the outgoing revision and leaves the backing bytes in memory. Clear sensitive storage separately if your policy requires it.
 
-```sh
-cmake -S . -B build -DBUILD_TESTING=ON
-cmake --build build
-ctest --test-dir build -R '^(diagnostics|support_transfer|diagnostics_example|diagnostics_dart)$' --output-on-failure
-```
+For console input, [ConsoleInputBuffer](../include/fxc/console_input_buffer.hpp) defaults to 256 bytes. Ordinary `Enqueue` accepts what fits. For commands split across packets, use `BeginStagedRecord`, `AppendStaged` and `CommitStagedRecord`. Call `DiscardStagedRecord` on failure so a partial command never reaches the reader.
 
-See [PROVENANCE.md](../PROVENANCE.md) for source history and licensing.
+## Collect and filter in the app
+
+Finish each [SupportCollector](../dart/lib/support_collection.dart) scope in `finally`. Wait for any late native operation to drain before beginning another collection. Keep `privateAllowed` and `isActive` current while `SupportReader` collects private data. Validate the evidence and request opt-in before exposing it.
+
+Use [TraceCodec and ConsoleLineDecoder](../dart/lib/diagnostics.dart) to bound trace fields and decode console lines. Define which fields your product may store, show and export. Review raw log messages separately before sharing them.
+
+After the [host build](../README.md), run `ctest --test-dir build -R "diagnostics|support_transfer" --output-on-failure`. With Dart available, the [companion test](../dart/test/diagnostics_test.dart) decodes actual bytes from the [C++ example](../examples/diagnostics/main.cpp).

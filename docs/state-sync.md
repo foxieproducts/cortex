@@ -1,41 +1,22 @@
-# Connection and State synchronization
+# Keep settings and transfers in sync
 
-Cortex provides a product-neutral v4 sender and fragmented State helpers.
-Consumers choose their topics, capacities, State schema, extension codes,
-firmware-data opcode and timeout. Cortex contains no product opcode table or
-State field layout.
+Choose the wire operation by the guarantee your app needs.
 
-## Dart connection sender
+| Operation | Example | When to advance |
+| --- | --- | --- |
+| Ordered command | Set brightness to 75% | Check the command outcome. An acknowledgement of receipt can arrive before execution. |
+| State | Display brightness and its revision | Apply a complete, validated revision. A newer value can replace a queued value for the same code. |
+| Object | Transfer a preset or firmware image | Respect receiver credit, then check the product’s completion result after reassembly. |
 
-`CortexConnectionSession` in `dart/lib/connection_session.dart` owns v4
-negotiation, ordered delivery and repair, Object admission/backpressure,
-State reads, reverse Object sending and reverse Object reception. It sends
-cumulative receipts for accepted reverse packets while retaining the repair
-obligation until a complete object is available. A consumer supplies the packet stream,
-send function, nonce, topics and capacities:
+## Agree on the wire contract
 
-```dart
-final session = CortexConnectionSession(
-  packets: notifications,
-  send: writePacket,
-  clientNonce: nonce,
-  orderedTopic: 0x123,
-  objectTopic: 0x234,
-  stateTopic: 0x345,
-  reverseObjectTopic: 0x456,
-  stateCapacity: 11,
-  reverseObjectCapacity: 17,
-);
-```
+Match the topic IDs, opcodes, fragment codes, lengths and capacity limits on both sides. The [v4 codec](../include/fxc/connection_session_codec.hpp) uses a 10-byte header and a negotiated packet maximum of 20–512 bytes. The ordered capacity is at most 16, and the overall window limit is 64. Select smaller bounds when memory or link scheduling requires it. State bodies use up to 10 bytes per packet. Reverse objects use the negotiated packet maximum.
 
-If firmware-data Object submissions are needed, also pass the product's
-`firmwareDataOpcode` and `firmwareDataTimeout`; marking a submission as
-firmware data without both values is rejected. `peerFeatures` exposes the full
-negotiated feature mask. Product adapters can extend the base class and define
-their own names and policy. State bodies remain limited to 10 bytes per packet;
-reverse Objects use the negotiated packet maximum.
+Start with the [Dart session example](companion.md). The sender negotiates the session, repairs missing ordered packets and tracks object admission. Check `peerFeatures` before enabling optional operations. For firmware data, configure both `firmwareDataOpcode` and `firmwareDataTimeout`. The firmware must validate authorization, keep commands ordered and return their outcomes. See the [receive window example](../examples/ordered_receive_window/main.cpp).
 
-## Fragmented State and revisions
+## Assemble one revision at a time
+
+A fragment identity answers “do these bytes belong together?” A revision answers “is this value newer?” Never order snapshots by their CRC identity.
 
 `fxc::StateIdentity` calculates the nonzero State identity used by the v4
 codec. `fxc::PublishStateFragments<FragmentBytes>` publishes a fixed byte array
@@ -63,23 +44,13 @@ assemblies, suppresses repeated identities and orders uint32 application
 revisions with `isNewerRevision32`. `clear()` retires all draft and published
 identity history for a new connection.
 
-Run the standalone example and tests with:
-
-```sh
-cmake -S . -B build -DBUILD_TESTING=ON
-cmake --build build
-ctest --test-dir build --output-on-failure
-```
-
-When Dart is available during CMake configuration, CTest runs the sender test,
-assembler test and `state_sync_companion`. The companion launches the C++
+After the [host build](../README.md), run `ctest --test-dir build -R state_sync --output-on-failure` with Dart available at configure time. The [state companion](../examples/state_sync/companion.dart) launches the C++
 example and consumes its actual packet bytes in reverse fragment order,
 including a short tail and a revision wrap. The same test independently drives
 a simulated peer through a dropped ordered command and byte-identical retry.
-See [the example source](../examples/state_sync/main.cpp) and
-[companion](../examples/state_sync/companion.dart).
+See the [firmware example](../examples/state_sync/main.cpp).
 
-## Object transfer lanes
+## Transfer an object with bounded memory
 
 `fxc::ObjectReceiver<PacketBytes>` retains one complete pending forward packet
 and one exact accepted-packet witness. Call `Receive` with the full v4 packet
@@ -99,7 +70,7 @@ cumulative receipt fields to `ApplyProgress` and the owner's monotonic clock to
 `Update`. Stream negotiation, cross-lane priority, authorization and timer
 policy remain with the product adapter.
 
-The standalone `object_transfer_companion` test sends real v4 packet bytes from
+The `object_transfer_companion` test sends real v4 packet bytes from
 Dart to a host C++ receiver. It deliberately sends sequence 3 before sequence
 2, observes the receiver's retry response, retransmits the missing packet and
 uses C++ framing validation plus Dart `ObjectAssembler` to compare the

@@ -1,6 +1,13 @@
-# Bluetooth ownership and connection epochs
+# Connect and verify a Bluetooth owner
 
-## Durable owner pairing
+Treat a radio connection, an operating-system bond and permission to control the product as separate decisions. A phone can be connected while the device is still verifying its owner. Keep privileged commands disabled during that interval.
+
+1. Select the intended peer, discover the service and subscribe to notifications using your platform API.
+2. Bind the [wire session](companion.md) to this connection. Invalidate work from the previous link.
+3. Check the complete owner identity and current pairing status. For a new owner, obtain physical confirmation and wait for persistence to complete.
+4. Allow only operations approved for that owner. On disconnect, retire the session and discard callbacks that belong to it.
+
+## Persist owner changes on the device
 
 `fxc::OwnerPairingController<Profile>` owns the pairing state machine while
 the consumer supplies protocol and persistence types through `Profile`:
@@ -23,10 +30,10 @@ receipt. An unavailable inventory never means that no keys exist.
 The controller does not read radio security, delete native bonds, write a
 product record, or decide who may request pairing. The consumer performs each
 effect, supplies the checked security/inventory result, persists records, and
-applies consent and access rules. `examples/owner_pairing/` shows a small host
+applies consent and access rules. The [pairing example](../examples/owner_pairing/) shows a small host
 profile and simulated persistence backend.
 
-## Dart connection and owner adapters
+## Manage a connection in Dart
 
 `BluetoothLink<S>` owns one logical connection generation, the retained session,
 and serialized writes. The platform adapter chooses the peer, performs BLE
@@ -57,7 +64,7 @@ initiated bond attempt is taken once through `takeNativeBondAttempt` after
 those checks. The helper does not select a peer, grant product access, or
 replace platform bond recovery.
 
-## Connection epochs
+## Reject stale device callbacks
 
 `fxc::ConnectionEpoch` tracks ingress and active connection generations and
 projects a read/write subscription only for the current epoch. Advance and
@@ -66,14 +73,7 @@ queued work unless `OwnsConnectionEpoch` is true. `OnReadWriteSubscribe`
 records both the value and the ingress epoch, while `HasReadWriteSubscription`
 reports the active projection.
 
-Both reset and activation accept an optional tracked-request cleanup callback;
-the callback runs immediately after the active epoch changes. Activation also
-accepts a separate one-shot race hook between reading the subscription revision
-and storing its projection. The retry loop re-reads if a subscription callback
-raced that window. Product cleanup and test coordination remain caller-owned.
-
-Build and run the standalone owner, epoch, and pairing wire tests with the
-normal Cortex CMake and CTest commands in the [README](../README.md).
+Use the cleanup callback on reset or activation to retire tracked requests when the active epoch changes. In a reconnect test, queue a subscription on the old link, activate a new epoch and deliver the delayed callback. It must not grant the new peer a subscription. Run `ctest --test-dir build -R "owner_pairing|connection_epoch|pairing_wire|bluetooth" --output-on-failure` after the [host build](../README.md).
 
 ## Reconnect with physical consent
 

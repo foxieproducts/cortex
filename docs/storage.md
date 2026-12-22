@@ -1,58 +1,35 @@
-# Settings storage transaction
+# Save settings and recover interrupted writes
 
-`include/fxc/storage.hpp` provides `fxc::RunStorageTransaction(plan, ops)` for
-fixed-path settings persistence. The caller owns path derivation, serialized
-bytes and filesystem primitives. Cortex owns the transaction order: write a
-candidate, optionally verify its byte count and identity, retry a failed
-verification once, preserve an existing pending document, rotate the current
-primary to backup, promote the candidate, restore backup if promotion fails,
-and clean up the old pending file after success.
+Give one writer ownership of each settings file. A successful change in memory can reach the app before it reaches flash. If the UI promises that a value will survive a reboot, wait for the writer’s completion result.
 
-Before invoking any operation, the transaction rejects empty paths and aliases.
-Primary, pending and backup must be distinct. The candidate cannot alias primary
-or backup. When preserving pending data, the candidate also must differ from the
-pending path; otherwise the ordinary candidate may be the pending path. Invalid
-plans have no filesystem side effects.
+## Decide what to load
 
-`RunStorageTransaction` accepts a statically typed `Ops` object. Its
-`WriteCandidate` method performs one complete platform write and returns the
-byte count, identity and failure classification. `VerifyCandidate` performs
-platform readback. Other methods supply filesystem existence, remove, rename,
-backup cleanup, rollback, missing-path confirmation and staging-path
-observation. The internal `SettingsSaveTransactionOps` adapter keeps LittleFS
-and host access scopes, low-level streaming, and platform failure
-classification. The host adapter attempts backup removal before rotation and
-backup restoration after failed promotion; the LittleFS adapter first probes
-those paths. The adapters preserve that platform difference without type
-erasure.
+Use [SettingsStore](../include/fxc/settings_store.hpp) when your device uses the supplied JSON backend. Set the file path, migration and validation callbacks before loading. Check `GetLastError()` and `IsLoadRepairPending()` even when `Load()` succeeds. See [firmware memory limits](firmware.md#size-the-settings-store) before accepting larger documents.
 
-The settings adapter in `src/settings_store_save.cpp` keeps the established
-JSON format and save counters, then maps transaction failures into the existing
-`SettingsStoreError` categories. A recovered `.tmp` remains the
-loader's authority while a new save is staged to `.retry`; a reset replacement
-first atomically replaces `.tmp`. Failed writes and promotions retain their
-existing cleanup and rollback behavior. Mount policy stays in the storage I/O
-layer: save never formats after an ordinary mount failure, and explicit reset
-reformat remains a separate authorized operation. `file_access::MountIfSafe`
-classifies a failed mount with a full-volume erased-partition probe and only
-permits initialization when the caller has authorized it and the partition is
-confirmed erased. File operations do not
-imply format authorization.
+| Observation | Safe next step |
+| --- | --- |
+| Primary is valid | Use its settings after migration and validation. |
+| A pending file or backup supplied the recovered value | Keep the recovered file until a new save has succeeded. |
+| A file is empty, malformed or unreadable | Check recovery candidates and the reported error before deciding whether to initialize. |
+| Storage is unavailable | Report degraded operation and preserve existing data. A read failure cannot establish that the store is empty. |
 
-`include/fxc/file_access.hpp` supplies checked range and complete-chunk helpers
-for platform adapters. The consumer retains ownership of mount policy, file
-handles and durable media semantics. `dart/lib/storage.dart` provides a serial
-`StorageQueue`, `recoverValue` and `saveValue`; `dart/lib/storage_io.dart`
-provides staged replacement, first-valid reads, confirmed-missing checks,
-removal and bounded reads for Dart consumers.
+On the ESP32-S3 backend, a normal mount failure does not authorize formatting. [MountIfSafe](../include/fxc/file_access.hpp) allows first-use initialization only with authorization and evidence that the entire partition is erased. A failed probe or a non-erased byte blocks initialization. Explicit reset and reformat require a separate product decision.
 
-Build the product-neutral mock example directly with the C++17 compiler:
+## Commit a new value
 
-```sh
-c++ -std=c++17 -Iinclude examples/storage_transaction/main.cpp -o /tmp/cortex-storage-example
-/tmp/cortex-storage-example
-```
+The [settings writer](../src/settings_store_save.cpp) uses [RunStorageTransaction](../include/fxc/storage.hpp). For another backend, implement the operations shown in the [in-memory example](../examples/storage_transaction/main.cpp).
 
-The test in `tests/storage_transaction/` injects verification, promotion,
-rollback and invalid-path outcomes without touching a real filesystem. The
-example uses an in-memory backend and does not claim power-loss durability.
+1. Choose distinct primary, pending and backup paths. An ordinary candidate can use the pending path. If `.tmp` holds recovered settings, stage the new write in `.retry`. Invalid path combinations fail before any filesystem operation.
+2. Write the complete candidate. When verification is enabled, read it back and compare the expected length and identity. A failed verification gets one retry.
+3. Rotate the primary to `.bak` and promote the candidate. If promotion fails, attempt to restore the backup. Preserve the recovery source until promotion succeeds.
+4. Surface the actual outcome. With an asynchronous sink, `SaveNow()` can report that the writer accepted a request while the durable write is still pending.
+
+The backend determines what flush, rename, readback and removal guarantee on your media. Test a reboot at every transition, including a failed rollback. [Checked file operations](../include/fxc/file_access.hpp) help guard offsets and short reads.
+
+## Keep app files recoverable
+
+Use [StorageQueue](../dart/lib/storage.dart) to serialize updates to one logical value. Supply your format and validation rules to `recoverValue` and `saveValue`. The [native file adapter](../dart/lib/storage_io.dart) supports bounded reads, first-valid recovery and staged replacement. Confirm that a file is missing before treating deletion as complete. Preserve the distinction between absence and an access error.
+
+For a pending firmware update, [record the intended image](ota.md) before sending End. On restart, reconcile the record with the connected device before clearing it.
+
+After the [host build](../README.md), run `ctest --test-dir build -R "storage|file_access" --output-on-failure`. The transaction tests inject invalid paths, verification errors, promotion failures and rollback failures. They cannot establish physical power-loss behavior.
