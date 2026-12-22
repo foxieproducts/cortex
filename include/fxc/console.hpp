@@ -68,7 +68,7 @@ class Console final {
     };
 
     static constexpr size_t MAX_ARGS = 8;
-    // Headroom above 41 product/private registrations; +896 bytes on S3 vs 40.
+    // Each command reserves a slot for the lifetime of the console.
     static constexpr size_t MAX_COMMANDS = 48;
     static constexpr size_t INPUT_CAPACITY = 256;
     static constexpr size_t HISTORY_CAPACITY = 5;

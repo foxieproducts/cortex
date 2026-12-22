@@ -8,7 +8,7 @@
 #include "fxc/elapsed_time.hpp"
 #include "fxc/millis.hpp"
 
-#ifdef ARDUINO
+#if defined(ARDUINO) && (defined(ARDUINO_ARCH_ESP32) || defined(ESP_PLATFORM))
 #include <Arduino.h>
 #endif
 
@@ -93,7 +93,7 @@ inline void PerformanceTelemetry::Reset() {
 }
 
 inline void PerformanceTelemetry::MaybeSampleHeap() {
-#ifdef ARDUINO
+#if defined(ARDUINO) && (defined(ARDUINO_ARCH_ESP32) || defined(ESP_PLATFORM))
     // ESP32 Arduino exposes a running minimum since boot.
     const uint32_t minFree = ESP.getMinFreeHeap();
     if (m_minFreeHeapBytes == 0 || minFree < m_minFreeHeapBytes) {

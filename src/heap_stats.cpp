@@ -3,10 +3,10 @@
 
 #include "fxc/heap_stats.hpp"
 
-#ifdef ARDUINO
+#if defined(ARDUINO) && (defined(ARDUINO_ARCH_ESP32) || defined(ESP_PLATFORM))
 #include <Arduino.h>
 #else
-#if defined(__APPLE__)
+#if !defined(ARDUINO) && defined(__APPLE__)
 #include <malloc/malloc.h>
 #endif
 #endif
@@ -16,7 +16,7 @@ namespace fxc {
 HeapStats GetHeapStats() {
     HeapStats out;
 
-#ifdef ARDUINO
+#if defined(ARDUINO) && (defined(ARDUINO_ARCH_ESP32) || defined(ESP_PLATFORM))
     out.supported = true;
     out.totalBytes = static_cast<uint64_t>(ESP.getHeapSize());
     out.freeBytes = static_cast<uint64_t>(ESP.getFreeHeap());
@@ -24,7 +24,7 @@ HeapStats GetHeapStats() {
     out.usedBytes = (out.totalBytes >= out.freeBytes) ? (out.totalBytes - out.freeBytes) : 0;
     return out;
 #else
-#if defined(__APPLE__)
+#if !defined(ARDUINO) && defined(__APPLE__)
     out.supported = true;
 
     malloc_statistics_t stats;

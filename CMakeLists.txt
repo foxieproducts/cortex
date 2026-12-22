@@ -30,6 +30,12 @@ endif()
 if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
   include(CTest)
   if(BUILD_TESTING)
+    # An Arduino consumer of portable components need not have an ESP SDK.
+    add_executable(test_portable_consumer tests/portable_consumer/main.cpp src/heap_stats.cpp)
+    target_compile_definitions(test_portable_consumer PRIVATE ARDUINO=10819)
+    target_link_libraries(test_portable_consumer PRIVATE cortex_wire)
+    add_test(NAME portable_consumer COMMAND test_portable_consumer)
+
     add_executable(test_ordered_receive_window
       tests/test_ordered_receive_window/test_main.cpp)
     target_link_libraries(test_ordered_receive_window PRIVATE cortex)

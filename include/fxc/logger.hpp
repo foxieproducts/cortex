@@ -7,10 +7,6 @@
 
 #include "fxc/fixed_function.hpp"
 
-#ifdef ARDUINO
-#include <Arduino.h>
-#endif
-
 namespace fxc {
 
 enum class Level : uint8_t {
