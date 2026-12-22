@@ -110,6 +110,18 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
     target_link_libraries(test_settings PRIVATE cortex)
     add_test(NAME settings COMMAND test_settings)
 
+    add_executable(test_storage_transaction tests/storage_transaction/main.cpp)
+    target_link_libraries(test_storage_transaction PRIVATE cortex)
+    add_test(NAME storage_transaction COMMAND test_storage_transaction)
+
+    add_executable(storage_transaction_example examples/storage_transaction/main.cpp)
+    target_link_libraries(storage_transaction_example PRIVATE cortex)
+    add_test(NAME storage_transaction_example COMMAND storage_transaction_example)
+
+    add_executable(test_file_access tests/file_access/main.cpp)
+    target_link_libraries(test_file_access PRIVATE cortex_wire)
+    add_test(NAME file_access COMMAND test_file_access)
+
     add_executable(cortex_dimmer examples/dimmer/device.cpp)
     target_link_libraries(cortex_dimmer PRIVATE cortex_wire)
 
@@ -174,6 +186,8 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
         COMMAND "${DART_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/dart/test/diagnostics_test.dart"
                 "$<TARGET_FILE:diagnostics_example>")
       set_tests_properties(diagnostics_dart PROPERTIES TIMEOUT 20)
+      add_test(NAME storage_dart
+        COMMAND "${DART_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/dart/test/storage_test.dart")
     endif()
   endif()
 endif()

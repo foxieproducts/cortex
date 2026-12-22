@@ -276,3 +276,38 @@ its access/epoch predicate and transport credit. No product opcode policy,
 storage implementation or transport SDK is embedded in the helper. All listed
 source and test files retain Foxie Products, LLC copyright and SPDX MPL-2.0
 notices.
+
+
+## Storage transactions and checked file access
+
+`include/fxc/storage.hpp` and the transaction policy in
+`src/settings_store_save.cpp` adapt Foxie Products' settings save policy from
+Litch commit `b7ec21228afc222905b54d3718de6caf1462c146`. Reviewed source paths
+are `lib/cortex/src/settings_store_save.cpp` and
+`lib/cortex/src/settings_store_io.cpp` in the private Cortex snapshot at
+`dc4700145b4e43e7247cc66c3b9b1fb2ca0af7f2`, plus the product storage adapters
+`src/current_game_log_storage.cpp`, `src/game_history_journal_storage.cpp` and
+`src/litchcraft_artwork_storage.cpp` at the Litch pin. The shared transaction
+preserves candidate verification, retry, pending-file retention, backup
+promotion and rollback. Low-level stream operations and mount authorization
+remain platform responsibilities. Save never formats after an ordinary mount
+failure; explicit reset formatting remains separate.
+
+`include/fxc/file_access.hpp` and `tests/file_access/main.cpp` provide checked
+range and complete-chunk helpers adapted from the same pinned Litch storage
+helpers. Related Dart sources are `dart/lib/storage.dart`,
+`dart/lib/storage_io.dart` and `dart/test/storage_test.dart`; reviewed Foxie
+MPL-2.0 sources include `app/lib/src/services/game_library_store.dart`,
+`game_history_sync_state_store.dart`, `current_game_receive_store.dart`,
+`litchcraft_artwork_store.dart`, `local_player_profile_store.dart`,
+`game_library_index.dart`, `litchcraft_artwork_file_backend.dart`,
+`app/lib/src/services/app_trace_recorder.dart` and
+`app/lib/src/services/ota/pending_ota_target_store.dart`. The Dart helpers
+provide serialized queueing, recovery, staged replacement, first-valid reads,
+confirmed-missing checks, removal and bounded reads. Product serialization,
+format policy and durable file semantics stay with consumers.
+
+The storage transaction tests and in-memory example are original Foxie Products,
+LLC software under MPL-2.0. All derived files retain Foxie copyright and
+SPDX MPL-2.0 notices. No third-party implementation, product schema or device
+SDK is included.

@@ -16,6 +16,8 @@
 #include "fxc/settings_store.hpp"
 
 #include "fxc/logger.hpp"
+#include "fxc/storage.hpp"
+#include "fxc/storage.hpp"
 
 #ifdef ARDUINO
 #include <LittleFS.h>
@@ -502,6 +504,157 @@ bool TryVerifyTmpFileHashStdio(const char* tmpPath,
 }
 #endif
 
+class SettingsSaveTransactionOps final {
+ public:
+    SettingsSaveTransactionOps(SaveAccess& access, JsonDocument& document,
+                               const size_t required)
+        : storage(access), doc(document), requiredBytes(required) {}
+
+    StorageStageResult WriteCandidate(const char* path) {
+        StorageStageResult stage{};
+        if (requiredBytes == 0U || requiredBytes >= SETTINGS_STORE_MAX_FILE_SIZE_BYTES) {
+            stage.failure = StorageStageFailure::TooLarge;
+            return stage;
+        }
+#ifdef ARDUINO
+        const int file = OpenLittleFsForWrite(path, storage);
+        if (file < 0) {
+            stage.failure = StorageStageFailure::Open;
+            return stage;
+        }
+        BufferedHashingPrint writer(file, storage);
+        const size_t written = serializeJson(doc, writer);
+        const bool bufferedOk = writer.FlushBuffered();
+        const bool syncOk = FlushLittleFsFile(file, storage);
+        const bool closeOk = CloseLittleFsFile(file, storage);
+        stage.bytes = written;
+        stage.hash = writer.hash;
+        if (!syncOk || !closeOk || !bufferedOk || writer.shortWrite) {
+            stage.failure = StorageStageFailure::Write;
+            stage.removeCandidate = true;
+            stage.confirmedFailure = true;
+            return stage;
+        }
+        if (writer.bytesWritten != written || written != requiredBytes) {
+            stage.failure = StorageStageFailure::Incomplete;
+            stage.removeCandidate = true;
+            return stage;
+        }
+#else
+        if (!EnsureParentDirsExistWithAccess(path, storage)) {
+            stage.failure = StorageStageFailure::Prepare;
+            return stage;
+        }
+        FILE* file = OpenStdioFile(path, "wb", storage);
+        if (file == nullptr) {
+            stage.failure = StorageStageFailure::Open;
+            return stage;
+        }
+        HashingFileWriter writer(file, storage);
+        const size_t written = serializeJson(doc, writer);
+        const bool flushed = FlushStdioFile(file, storage);
+        const bool closed = CloseStdioFile(file, storage);
+        stage.bytes = written;
+        stage.hash = writer.hash;
+        if (writer.shortWrite || !flushed || !closed) {
+            stage.failure = StorageStageFailure::Write;
+            stage.removeCandidate = true;
+            stage.confirmedFailure = true;
+            return stage;
+        }
+        if (writer.bytesWritten != written || written != requiredBytes) {
+            stage.failure = StorageStageFailure::Incomplete;
+            stage.removeCandidate = true;
+            return stage;
+        }
+#endif
+        if (stage.bytes == 0U) {
+            stage.failure = StorageStageFailure::Empty;
+            stage.removeCandidate = true;
+        }
+        return stage;
+    }
+
+    StorageVerifyResult VerifyCandidate(const char* path, const uint32_t hash,
+                                        const size_t bytes) {
+        StorageVerifyResult check{};
+        uint32_t actualHash = 0U;
+        size_t actualBytes = 0U;
+        auto evidence = SettingsStore::StorageFailureEvidence::Unconfirmed;
+#ifdef ARDUINO
+        check.matches = TryVerifyTmpFileHashLittleFs(
+            path, hash, bytes, actualHash, actualBytes, evidence, storage);
+#else
+        check.matches = TryVerifyTmpFileHashStdio(
+            path, hash, bytes, actualHash, actualBytes, evidence, storage);
+#endif
+        check.confirmedFailure = evidence == SettingsStore::StorageFailureEvidence::Confirmed;
+        check.actualBytes = actualBytes;
+        check.actualHash = actualHash;
+        return check;
+    }
+
+    void OnVerifyFailure(const uint8_t attempt, const uint32_t hash,
+                         const size_t bytes, const StorageVerifyResult& check) {
+        fxc::Warn(
+            "settings verify failed: attempt=%u/%u expectedBytes=%u actualBytes=%u expectedHash=%08x actualHash=%08x",
+            static_cast<unsigned>(attempt + 1U), 2U, static_cast<unsigned>(bytes),
+            static_cast<unsigned>(check.actualBytes), static_cast<unsigned>(hash),
+            static_cast<unsigned>(check.actualHash));
+    }
+    void OnVerifyRetry(const uint8_t attempt, const uint32_t hash, const size_t bytes) {
+        fxc::Warn("settings verify ok after retry: attempt=%u/%u bytes=%u hash=%08x",
+                  static_cast<unsigned>(attempt + 1U), 2U,
+                  static_cast<unsigned>(bytes), static_cast<unsigned>(hash));
+    }
+    bool Exists(const char* path) {
+#ifdef ARDUINO
+        return LittleFsPathExists(path, storage);
+#else
+        return StdioPathExists(path, storage);
+#endif
+    }
+    bool Remove(const char* path) {
+#ifdef ARDUINO
+        return RemoveLittleFsPath(path, storage);
+#else
+        return RemoveStdioPath(path, storage);
+#endif
+    }
+    bool Rename(const char* from, const char* to) {
+#ifdef ARDUINO
+        return RenameLittleFsPath(from, to, storage);
+#else
+        return RenameStdioPath(from, to, storage);
+#endif
+    }
+    void RemoveOldBackup(const char* path) {
+#ifdef ARDUINO
+        if (Exists(path)) (void)Remove(path);
+#else
+        (void)Remove(path);
+#endif
+    }
+    void RestoreBackup(const char* from, const char* to) {
+#ifdef ARDUINO
+        if (Exists(from)) (void)Rename(from, to);
+#else
+        (void)Rename(from, to);
+#endif
+    }
+    bool DefinitelyMissing(const char* path) {
+        return ProbePathWithAccess(path, storage) == SettingsPathState::Missing;
+    }
+    void SetCandidatePath(const char* path) {
+        storage.staging = storage.Role(path);
+    }
+
+ private:
+    SaveAccess& storage;
+    JsonDocument& doc;
+    size_t requiredBytes;
+};
+
 struct SettingsSaveTotalGuard {
     // Verification alone cannot certify a persisted save total.
     JsonDocument& doc;
@@ -568,389 +721,107 @@ bool SettingsStore::SaveImpl() {
         }
         return false;
     }
-
     if (!m_mounted) {
-        if (!MountLittleFsForSave(
-                storage)) {
-            // Conservative: never auto-format on save. Preserve dirty state so we can retry later.
+        if (!MountLittleFsForSave(storage)) {
             SetError(SettingsStoreError::MountFailed,
                      "LittleFS mount failed; save skipped");
             return false;
         }
         m_mounted = true;
     }
-
-    char retainedTmpPath[SETTINGS_STORE_PATH_CAPACITY] = {};
-    char retryPath[SETTINGS_STORE_PATH_CAPACITY] = {};
-    char backupPath[SETTINGS_STORE_PATH_CAPACITY] = {};
-    if (!MakeDerivedPath(retainedTmpPath, sizeof(retainedTmpPath), m_path, ".tmp") ||
-        !MakeDerivedPath(backupPath, sizeof(backupPath), m_path, ".bak")) {
-        SetError(SettingsStoreError::Unsupported, "settings path too long for tmp/bak");
-        return false;
-    }
-
-    const bool preservePending = ProbePathWithAccess(
-        retainedTmpPath, storage) != SettingsPathState::Missing;
-    if (preservePending && !MakeDerivedPath(retryPath, sizeof(retryPath), m_path, ".retry")) {
-        SetError(SettingsStoreError::Unsupported, "settings path too long for retry scratch");
-        return false;
-    }
-    // A prior pending file may be the only valid recovered document. The
-    // worker has a separate store instance, so protect the pathname itself.
-    const char* tmpPath = preservePending ? retryPath : retainedTmpPath;
-    storage.staging = storage.Role(tmpPath);
-
-    static constexpr uint8_t MAX_VERIFY_ATTEMPTS = 2;
-    size_t written = 0;
-    uint32_t expectedHash = 0;
-    bool verified = false;
-    auto verificationEvidence = StorageFailureEvidence::Unconfirmed;
-    SettingsSaveTotalGuard saveTotalGuard(m_doc);
-
-    for (uint8_t attempt = 0; attempt < MAX_VERIFY_ATTEMPTS; ++attempt) {
-        const int f = OpenLittleFsForWrite(
-            tmpPath, storage);
-        if (f < 0) {
-            SetError(SettingsStoreError::OpenWriteFailed, "open(write tmp) failed");
-            return false;
-        }
-
-        const size_t required = measureJson(m_doc);
-        if (required == 0 || required >= SETTINGS_STORE_MAX_FILE_SIZE_BYTES) {
-            CloseLittleFsFile(
-                f, storage);
-            (void)RemoveLittleFsPath(
-                tmpPath, storage);
-            SetError(SettingsStoreError::SerializeFailed, "settings JSON too large");
-            return false;
-        }
-
-        BufferedHashingPrint hashingPrint(
-            f, storage);
-        written = serializeJson(m_doc, hashingPrint);
-        const bool bufferedWriteOk = hashingPrint.FlushBuffered();
-        const bool syncOk = FlushLittleFsFile(
-            f, storage);
-        const bool closeOk = CloseLittleFsFile(
-            f, storage);
-        if (!syncOk || !closeOk) {
-            (void)RemoveLittleFsPath(
-                tmpPath, storage);
-            SetError(SettingsStoreError::WriteFailed, "sync/close tmp failed",
-                     StorageFailureEvidence::Confirmed);
-            return false;
-        }
-        if (!bufferedWriteOk || hashingPrint.shortWrite ||
-            hashingPrint.bytesWritten != written || written != required) {
-            (void)RemoveLittleFsPath(
-                tmpPath, storage);
-            const bool ioFailed = !bufferedWriteOk || hashingPrint.shortWrite;
-            SetError(ioFailed ? SettingsStoreError::WriteFailed : SettingsStoreError::SerializeFailed,
-                     "incomplete settings write/serialization", ioFailed
-                         ? StorageFailureEvidence::Confirmed : StorageFailureEvidence::Unconfirmed);
-            return false;
-        }
-        if (written == 0) {
-            (void)RemoveLittleFsPath(
-                tmpPath, storage);
-            SetError(SettingsStoreError::SerializeFailed, "serialize/write produced 0 bytes");
-            return false;
-        }
-
-        expectedHash = hashingPrint.hash;
-
-        if (!m_cfg.verifyWrites) {
-            break;
-        }
-
-        uint32_t actualHash = 0;
-        size_t actualBytes = 0;
-        auto attemptEvidence = StorageFailureEvidence::Unconfirmed;
-        if (TryVerifyTmpFileHashLittleFs(
-                tmpPath,
-                expectedHash,
-                written,
-                actualHash,
-                actualBytes,
-                attemptEvidence,
-                storage)) {
-            verified = true;
-            if (attempt > 0) {
-                fxc::Warn(
-                    "settings verify ok after retry: attempt=%u/%u bytes=%u hash=%08x",
-                    static_cast<unsigned>(attempt + 1),
-                    static_cast<unsigned>(MAX_VERIFY_ATTEMPTS),
-                    static_cast<unsigned>(written),
-                    static_cast<unsigned>(expectedHash));
-            }
-            break;
-        }
-
-        if (attemptEvidence == StorageFailureEvidence::Confirmed) {
-            verificationEvidence = attemptEvidence;
-        }
-        fxc::Warn(
-            "settings verify failed: attempt=%u/%u expectedBytes=%u actualBytes=%u expectedHash=%08x actualHash=%08x",
-            static_cast<unsigned>(attempt + 1),
-            static_cast<unsigned>(MAX_VERIFY_ATTEMPTS),
-            static_cast<unsigned>(written),
-            static_cast<unsigned>(actualBytes),
-            static_cast<unsigned>(expectedHash),
-            static_cast<unsigned>(actualHash));
-
-        (void)RemoveLittleFsPath(
-            tmpPath, storage);
-        if (attempt + 1 >= MAX_VERIFY_ATTEMPTS) {
-            fxc::Error("settings verify failed after %u attempts; save aborted",
-                       static_cast<unsigned>(MAX_VERIFY_ATTEMPTS));
-            SetError(SettingsStoreError::VerifyFailed,
-                     "verify tmp file failed (hash/size mismatch or read failed)",
-                     verificationEvidence);
-            return false;
-        }
-    }
-
-    if (preservePending && m_recoveryResetReplacement) {
-        // Destructive recovery must replace the loader's preferred pending
-        // document before publishing primary. Atomic rename preserves either
-        // the old complete pending identity or the verified reset snapshot.
-        if (!RenameLittleFsPath(tmpPath, retainedTmpPath, storage)) {
-            SetError(SettingsStoreError::WriteFailed, "reset pending replacement failed");
-            return false;
-        }
-        tmpPath = retainedTmpPath;
-        storage.staging = SettingsSavePathRole::Pending;
-    }
-
-    if (LittleFsPathExists(
-            m_path, storage)) {
-        if (LittleFsPathExists(
-                backupPath, storage)) {
-            (void)RemoveLittleFsPath(
-                backupPath,
-                storage);
-        }
-        if (!RenameLittleFsPath(
-                m_path,
-                backupPath,
-                storage)) {
-            // Preserve verified staging bytes on promotion failure. When
-            // staging uses .retry, the retained .tmp remains boot authority.
-            SetError(SettingsStoreError::WriteFailed, "rename main->bak failed");
-            return false;
-        }
-    }
-
-    if (!RenameLittleFsPath(
-            tmpPath,
-            m_path,
-            storage)) {
-        if (LittleFsPathExists(
-                backupPath, storage)) {
-            (void)RenameLittleFsPath(
-                backupPath,
-                m_path,
-                storage);
-        }
-        SetError(SettingsStoreError::WriteFailed, "rename tmp->main failed");
-        return false;
-    }
-
-    if (preservePending && !RemoveLittleFsPath(
-            retainedTmpPath, storage) &&
-        ProbePathWithAccess(retainedTmpPath, storage) !=
-            SettingsPathState::Missing) {
-        SetError(SettingsStoreError::WriteFailed, "new primary saved but old pending removal failed");
-        return false;
-    }
-
-    saveTotalGuard.Commit();
-    m_lastSaveSizeBytes = written;
-    ++m_saveCount;
-    const uint32_t totalSaves = m_doc[SETTINGS_SAVE_TOTAL_KEY] | 0U;
-    fxc::Trace("settings saved: bytes=%u saves_since_boot=%u saves_total=%u%s",
-               static_cast<unsigned>(written),
-               static_cast<unsigned>(m_saveCount),
-               static_cast<unsigned>(totalSaves),
-               verified ? " (verified)" : "");
-    return true;
-#else
-    char retainedTmpPath[SETTINGS_STORE_PATH_CAPACITY] = {};
-    char retryPath[SETTINGS_STORE_PATH_CAPACITY] = {};
-    char backupPath[SETTINGS_STORE_PATH_CAPACITY] = {};
-    if (!MakeDerivedPath(retainedTmpPath, sizeof(retainedTmpPath), m_path, ".tmp") ||
-        !MakeDerivedPath(backupPath, sizeof(backupPath), m_path, ".bak")) {
-        SetError(SettingsStoreError::Unsupported, "settings path too long for tmp/bak");
-        return false;
-    }
-
-    const bool preservePending = ProbePathWithAccess(
-        retainedTmpPath, storage) != SettingsPathState::Missing;
-    if (preservePending && !MakeDerivedPath(retryPath, sizeof(retryPath), m_path, ".retry")) {
-        SetError(SettingsStoreError::Unsupported, "settings path too long for retry scratch");
-        return false;
-    }
-    const char* tmpPath = preservePending ? retryPath : retainedTmpPath;
-    storage.staging = storage.Role(tmpPath);
-
-    static constexpr uint8_t MAX_VERIFY_ATTEMPTS = 2;
-    size_t written = 0;
-    uint32_t expectedHash = 0;
-    bool verified = false;
-    auto verificationEvidence = StorageFailureEvidence::Unconfirmed;
-    SettingsSaveTotalGuard saveTotalGuard(m_doc);
-
-    for (uint8_t attempt = 0; attempt < MAX_VERIFY_ATTEMPTS; ++attempt) {
-        const size_t required = measureJson(m_doc);
-        if (required == 0 || required >= SETTINGS_STORE_MAX_FILE_SIZE_BYTES) {
-            SetError(SettingsStoreError::SerializeFailed, "settings JSON too large");
-            return false;
-        }
-
-        if (!EnsureParentDirsExistWithAccess(
-                tmpPath, storage)) {
-            SetError(SettingsStoreError::OpenWriteFailed, "mkdir failed");
-            return false;
-        }
-        FILE* f = OpenStdioFile(
-            tmpPath, "wb", storage);
-        if (!f) {
-            SetError(SettingsStoreError::OpenWriteFailed, "open(write tmp) failed");
-            return false;
-        }
-
-        HashingFileWriter writer(
-            f, storage);
-        written = serializeJson(m_doc, writer);
-        const bool flushed = FlushStdioFile(
-            f, storage);
-        const bool closed = CloseStdioFile(
-            f, storage);
-        if (writer.shortWrite || writer.bytesWritten != written || written != required ||
-            !flushed || !closed) {
-            (void)RemoveStdioPath(
-                tmpPath, storage);
-            const bool ioFailed = writer.shortWrite || !flushed || !closed;
-            SetError(ioFailed ? SettingsStoreError::WriteFailed : SettingsStoreError::SerializeFailed,
-                     "incomplete settings write/serialization", ioFailed
-                         ? StorageFailureEvidence::Confirmed : StorageFailureEvidence::Unconfirmed);
-            return false;
-        }
-        if (written == 0) {
-            (void)RemoveStdioPath(
-                tmpPath, storage);
-            SetError(SettingsStoreError::SerializeFailed,
-                     "serialize/write produced 0 bytes");
-            return false;
-        }
-
-        expectedHash = writer.hash;
-
-        if (!m_cfg.verifyWrites) {
-            break;
-        }
-
-        uint32_t actualHash = 0;
-        size_t actualBytes = 0;
-        auto attemptEvidence = StorageFailureEvidence::Unconfirmed;
-        if (TryVerifyTmpFileHashStdio(
-                tmpPath,
-                expectedHash,
-                written,
-                actualHash,
-                actualBytes,
-                attemptEvidence,
-                storage)) {
-            verified = true;
-            if (attempt > 0) {
-                fxc::Warn(
-                    "settings verify ok after retry: attempt=%u/%u bytes=%u hash=%08x",
-                    static_cast<unsigned>(attempt + 1),
-                    static_cast<unsigned>(MAX_VERIFY_ATTEMPTS),
-                    static_cast<unsigned>(written),
-                    static_cast<unsigned>(expectedHash));
-            }
-            break;
-        }
-
-        if (attemptEvidence == StorageFailureEvidence::Confirmed) {
-            verificationEvidence = attemptEvidence;
-        }
-        fxc::Warn(
-            "settings verify failed: attempt=%u/%u expectedBytes=%u actualBytes=%u expectedHash=%08x actualHash=%08x",
-            static_cast<unsigned>(attempt + 1),
-            static_cast<unsigned>(MAX_VERIFY_ATTEMPTS),
-            static_cast<unsigned>(written),
-            static_cast<unsigned>(actualBytes),
-            static_cast<unsigned>(expectedHash),
-            static_cast<unsigned>(actualHash));
-
-        (void)RemoveStdioPath(
-            tmpPath, storage);
-        if (attempt + 1 >= MAX_VERIFY_ATTEMPTS) {
-            fxc::Error("settings verify failed after %u attempts; save aborted",
-                       static_cast<unsigned>(MAX_VERIFY_ATTEMPTS));
-            SetError(SettingsStoreError::VerifyFailed,
-                     "verify tmp file failed (hash/size mismatch or read failed)",
-                     verificationEvidence);
-            return false;
-        }
-    }
-
-    if (preservePending && m_recoveryResetReplacement) {
-        if (!RenameStdioPath(tmpPath, retainedTmpPath, storage)) {
-            SetError(SettingsStoreError::WriteFailed, "reset pending replacement failed");
-            return false;
-        }
-        tmpPath = retainedTmpPath;
-        storage.staging = SettingsSavePathRole::Pending;
-    }
-
-    if (StdioPathExists(
-            m_path, storage)) {
-        (void)RemoveStdioPath(
-            backupPath, storage);
-        if (!RenameStdioPath(
-                m_path,
-                backupPath,
-                storage)) {
-            // Preserve the verified candidate across a failed promotion.
-            SetError(SettingsStoreError::WriteFailed, "rename main->bak failed");
-            return false;
-        }
-    }
-
-    if (!RenameStdioPath(
-            tmpPath,
-            m_path,
-            storage)) {
-        (void)RenameStdioPath(
-            backupPath,
-            m_path,
-            storage);
-        SetError(SettingsStoreError::WriteFailed, "rename tmp->main failed");
-        return false;
-    }
-
-    if (preservePending && !RemoveStdioPath(
-            retainedTmpPath, storage) &&
-        ProbePathWithAccess(retainedTmpPath, storage) !=
-            SettingsPathState::Missing) {
-        SetError(SettingsStoreError::WriteFailed, "new primary saved but old pending removal failed");
-        return false;
-    }
-
-    saveTotalGuard.Commit();
-    m_lastSaveSizeBytes = written;
-    ++m_saveCount;
-    const uint32_t totalSaves = m_doc[SETTINGS_SAVE_TOTAL_KEY] | 0U;
-    fxc::Trace("settings saved: bytes=%u saves_since_boot=%u saves_total=%u%s",
-               static_cast<unsigned>(written),
-               static_cast<unsigned>(m_saveCount),
-               static_cast<unsigned>(totalSaves),
-               verified ? " (verified)" : "");
-    return true;
 #endif
+
+    char retainedTmpPath[SETTINGS_STORE_PATH_CAPACITY] = {};
+    char retryPath[SETTINGS_STORE_PATH_CAPACITY] = {};
+    char backupPath[SETTINGS_STORE_PATH_CAPACITY] = {};
+    if (!MakeDerivedPath(retainedTmpPath, sizeof(retainedTmpPath), m_path, ".tmp") ||
+        !MakeDerivedPath(backupPath, sizeof(backupPath), m_path, ".bak")) {
+        SetError(SettingsStoreError::Unsupported, "settings path too long for tmp/bak");
+        return false;
+    }
+    const bool preservePending = ProbePathWithAccess(
+        retainedTmpPath, storage) != SettingsPathState::Missing;
+    if (preservePending &&
+        !MakeDerivedPath(retryPath, sizeof(retryPath), m_path, ".retry")) {
+        SetError(SettingsStoreError::Unsupported, "settings path too long for retry scratch");
+        return false;
+    }
+    const char* candidate = preservePending ? retryPath : retainedTmpPath;
+    storage.staging = storage.Role(candidate);
+    SettingsSaveTotalGuard saveTotalGuard(m_doc);
+    const size_t required = measureJson(m_doc);
+
+    SettingsSaveTransactionOps ops(storage, m_doc, required);
+    const StorageTransactionPlan plan{
+        m_path, retainedTmpPath, backupPath, candidate, preservePending,
+        preservePending && m_recoveryResetReplacement, m_cfg.verifyWrites};
+    const StorageTransactionResult result = RunStorageTransaction(plan, ops);
+    if (!result) {
+        switch (result.failure) {
+            case StorageTransactionFailure::InvalidPlan:
+                SetError(SettingsStoreError::Unsupported, "invalid settings save paths");
+                break;
+            case StorageTransactionFailure::StageWrite:
+                switch (result.stageFailure) {
+                    case StorageStageFailure::Prepare:
+                        SetError(SettingsStoreError::OpenWriteFailed, "mkdir failed");
+                        break;
+                    case StorageStageFailure::Open:
+                        SetError(SettingsStoreError::OpenWriteFailed, "open(write tmp) failed");
+                        break;
+                    case StorageStageFailure::Write:
+                        SetError(SettingsStoreError::WriteFailed,
+                                 "incomplete settings write/serialization",
+                                 StorageFailureEvidence::Confirmed);
+                        break;
+                    case StorageStageFailure::Incomplete:
+                        SetError(SettingsStoreError::SerializeFailed,
+                                 "incomplete settings write/serialization");
+                        break;
+                    case StorageStageFailure::Empty:
+                        SetError(SettingsStoreError::SerializeFailed,
+                                 "serialize/write produced 0 bytes");
+                        break;
+                    case StorageStageFailure::TooLarge:
+                    case StorageStageFailure::None:
+                    default:
+                        SetError(SettingsStoreError::SerializeFailed, "settings JSON too large");
+                        break;
+                }
+                break;
+            case StorageTransactionFailure::Verification:
+                fxc::Error("settings verify failed after %u attempts; save aborted", 2U);
+                SetError(SettingsStoreError::VerifyFailed,
+                         "verify tmp file failed (hash/size mismatch or read failed)",
+                         result.confirmedFailure ? StorageFailureEvidence::Confirmed
+                                                 : StorageFailureEvidence::Unconfirmed);
+                break;
+            case StorageTransactionFailure::PendingReplacement:
+                SetError(SettingsStoreError::WriteFailed, "reset pending replacement failed");
+                break;
+            case StorageTransactionFailure::BackupRotation:
+                SetError(SettingsStoreError::WriteFailed, "rename main->bak failed");
+                break;
+            case StorageTransactionFailure::Promotion:
+                SetError(SettingsStoreError::WriteFailed, "rename tmp->main failed");
+                break;
+            case StorageTransactionFailure::PendingCleanup:
+                SetError(SettingsStoreError::WriteFailed,
+                         "new primary saved but old pending removal failed");
+                break;
+            case StorageTransactionFailure::None:
+                break;
+        }
+        return false;
+    }
+    saveTotalGuard.Commit();
+    m_lastSaveSizeBytes = result.bytes;
+    ++m_saveCount;
+    const uint32_t totalSaves = m_doc[SETTINGS_SAVE_TOTAL_KEY] | 0U;
+    fxc::Trace("settings saved: bytes=%u saves_since_boot=%u saves_total=%u%s",
+               static_cast<unsigned>(result.bytes), static_cast<unsigned>(m_saveCount),
+               static_cast<unsigned>(totalSaves), result.verified ? " (verified)" : "");
+    return true;
 }
 
 } // namespace fxc

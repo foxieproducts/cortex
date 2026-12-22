@@ -8,6 +8,7 @@
 #include <cerrno>
 #include <sys/stat.h>
 
+#include "fxc/file_access.hpp"
 #include "fxc/format.hpp"
 #include "fxc/settings_store.hpp"
 
@@ -438,37 +439,20 @@ bool TryMountLittleFsErasedPartitionSafe(const bool forceFormat,
     if (erasedStorage != nullptr) *erasedStorage = false;
     if (forceFormat) return ReformatLittleFsPartition();
 
-    if (TryMountLittleFsNoAutoFormat()) {
-        return true;
-    }
-
-    // After a flash erase, the partition can be all 0xFF and LittleFS won't mount.
-    // In that case, formatting is required to initialize the filesystem.
-    bool partitionAppearsErased = false;
-    if (!forceFormat) {
-        const esp_partition_t* part = esp_partition_find_first(ESP_PARTITION_TYPE_DATA,
-                                                               ESP_PARTITION_SUBTYPE_DATA_SPIFFS,
-                                                               SETTINGS_FS_PARTITION_LABEL);
-        partitionAppearsErased =
-            (part != nullptr) && IsFullyErasedPartition(*part);
-    }
-
-    if (!forceFormat && !partitionAppearsErased) {
-        // Conservative: do not auto-format on generic mount failures.
-        return false;
-    }
-
-    if (erasedStorage != nullptr) *erasedStorage = partitionAppearsErased;
-    if (!forceFormat && !allowErasedInitialization) return false;
-
-    fxc::Warn("settings: LittleFS formatting due to %s",
-              forceFormat ? "crash loop" : "erased partition");
-
-    if (TryMountLittleFsFormatOnFail()) {
-        return true;
-    }
-
-    return false;
+    const auto result = file_access::MountIfSafe(
+        allowErasedInitialization, TryMountLittleFsNoAutoFormat,
+        []() {
+            const auto* part = esp_partition_find_first(
+                ESP_PARTITION_TYPE_DATA, ESP_PARTITION_SUBTYPE_DATA_SPIFFS,
+                SETTINGS_FS_PARTITION_LABEL);
+            return part && IsFullyErasedPartition(*part);
+        },
+        []() {
+            fxc::Warn("settings: LittleFS formatting due to erased partition");
+            return TryMountLittleFsFormatOnFail();
+        });
+    if (erasedStorage) *erasedStorage = result.erased;
+    return result.mounted;
 }
 
 #endif
