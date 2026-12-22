@@ -9,6 +9,8 @@ This example connects a button, a serial console and a persistent settings file.
 3. Provide a LittleFS data partition with subtype and label `spiffs`. The example stores `/settings.json`. Use a development partition that contains no data you need to keep. Review [initialization and recovery](../../docs/storage.md) before changing the layout.
 4. Check [the pin and polarity](src/app_pins.hpp) against your board. The default is active-low GPIO 0. Choose an appropriate button input for your hardware and account for boot strapping on boards that use GPIO 0 at startup.
 
+The firmware uses Arduino’s `setup()` and `loop()` entry points. For an ESP-IDF project with Arduino as a component, enable the Arduino startup task and include the Cortex and example sources in your application component. Use a single application entry point. For host-only development, use the [CMake examples](../firmware/README.md).
+
 ## Try the console
 
 Open the serial port at 115200 baud. Send each command on its own line.

@@ -52,9 +52,9 @@ authorized recovery paths.
 ## Upgrade a device with existing settings
 
 1. Pin a reviewed revision. Keep `include/fxc`, the selected `src` files,
-   internal headers, license and provenance together. In PlatformIO the
-   local library can live under `lib/cortex/`. Use C++17 for both native
-   and device builds and pin ArduinoJson 6.21.5 in both environments.
+   internal headers, license and provenance together. Use C++17 for both
+   host and device builds. Pin ArduinoJson 6.21.5 in both environments
+   when using the settings store.
 2. Define category numbers in the product. Preserve the previous
    numeric IDs, key names, field types, defaults, flags and order. Convert
    a scoped category to `uint8_t` explicitly at the descriptor boundary.
