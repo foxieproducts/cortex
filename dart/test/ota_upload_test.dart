@@ -5,6 +5,7 @@ import 'dart:async';
 import 'dart:typed_data';
 
 import '../lib/ota_framing.dart';
+import '../lib/ota_update_diagnostics.dart';
 import '../lib/ota_upload.dart';
 
 void check(bool value, String reason) {
@@ -116,8 +117,13 @@ Future<void> exercise(Mode mode) async {
       );
     },
   );
+  final snapshots = <OtaUpdateDiagnostics>[];
   final result = await uploader.upload(
     totalBytes: 9,
+    onDiagnosticSnapshot: (snapshot) {
+      snapshots.add(snapshot);
+      throw StateError('observer unavailable');
+    },
     openImage: (start) async {
       offset = start;
       return reader = Reader(start);
@@ -125,6 +131,20 @@ Future<void> exercise(Mode mode) async {
     prepareResume: () async =>
         OtaResumePrefix(offset: 3, crcState: prefix, offer: 'prefix'),
   );
+  check(
+    snapshots.first.stage == OtaDiagnosticStage.preparing &&
+        snapshots.last.stage == OtaDiagnosticStage.finished,
+    'diagnostic lifecycle',
+  );
+  if (mode == Mode.resume) {
+    final last = OtaUpdateDiagnostics.fromJson(snapshots.last.toJson());
+    check(
+      last.outcome == OtaDiagnosticOutcome.finalized &&
+          last.acceptedResumeBytes == 3 &&
+          last.confirmedRxBytes == 9,
+      'verified receipt and bounded diagnostics',
+    );
+  }
   check(!stream.hasListener, 'retired receipt listener');
   await stream.close();
   check(reader == null || reader!.closed, 'reader closed');

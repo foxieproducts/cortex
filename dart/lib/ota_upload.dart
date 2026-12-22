@@ -5,6 +5,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'ota_update_diagnostics.dart';
+
 /// A fresh sequential reader positioned at the offset accepted by the peer.
 /// Each read returns independent storage retained by the transport as needed.
 abstract interface class OtaImageReader {
@@ -252,6 +254,7 @@ class CortexFirmwareUploader {
     void Function(String status)? onStatus,
     // One bounded diagnostic record; never a user-facing status or success gate.
     void Function(String summary)? onDiagnostics,
+    void Function(OtaUpdateDiagnostics snapshot)? onDiagnosticSnapshot,
   }) async {
     if (totalBytes <= 0 ||
         totalBytes > 0xffffffff ||
@@ -263,15 +266,25 @@ class CortexFirmwareUploader {
       return const OtaTransferFailed('Invalid firmware transfer bounds.');
     }
     final _OtaUploadMetrics metrics = _OtaUploadMetrics(totalBytes);
+    void emitDiagnosticSnapshot() {
+      try {
+        onDiagnosticSnapshot?.call(metrics.snapshot());
+      } catch (_) {
+        // Diagnostics cannot change OTA behavior.
+      }
+    }
+
     final _OtaUploadSignals signals = _OtaUploadSignals(
       _events,
       metrics,
       disconnects: _disconnects,
       onVerifiedRx: (rxBytes) {
+        metrics.confirmedRxBytes = rxBytes;
         if (metrics.streamStartedUs == null) return;
         if (!metrics.checkpointDiagnosticSent &&
             rxBytes - metrics.startRx >= 24576) {
           metrics.checkpointDiagnosticSent = true;
+          emitDiagnosticSnapshot();
           try {
             onDiagnostics?.call(
               'OTA stream checkpoint: start_rx=${metrics.startRx} '
@@ -313,6 +326,8 @@ class CortexFirmwareUploader {
 
     OtaTransferPendingVerification pendingVerification(String message) {
       metrics.outcome = 'pending_verification';
+      metrics.stage = OtaDiagnosticStage.awaitingVerification;
+      emitDiagnosticSnapshot();
       try {
         onStatus?.call(message);
       } catch (_) {
@@ -325,6 +340,7 @@ class CortexFirmwareUploader {
     }
 
     try {
+      emitDiagnosticSnapshot();
       await signals.start();
       final prefix = prepareResume == null ? null : await prepareResume();
       final control = <String, Object>{
@@ -356,6 +372,8 @@ class CortexFirmwareUploader {
         return const OtaTransferFailed(message);
       }
       beginAttempted = true;
+      metrics.stage = OtaDiagnosticStage.starting;
+      emitDiagnosticSnapshot();
       signals.armForBegin();
       final bool beginSent = await _sendControl(control);
       metrics.beginControlUs = metrics.now;
@@ -377,7 +395,10 @@ class CortexFirmwareUploader {
             beginTerminal.kind == OtaReceiptKind.error &&
             beginTerminal.refusedWhileBusy;
         // An explicitly refused Begin did not acquire the OTA transaction.
-        if (refusedWhileBusy) beginAttempted = false;
+        if (refusedWhileBusy) {
+          metrics.retryReason = OtaDiagnosticRetryReason.readinessBusy;
+          beginAttempted = false;
+        }
         return OtaTransferFailed(
           message,
           detail: beginTerminal.detail,
@@ -437,6 +458,9 @@ class CortexFirmwareUploader {
       metrics.chunkBytes = chunkBytes;
       metrics.windowBytes = windowBytes;
       metrics.burst = modern ? burst : 1;
+      metrics.sentBytes = metrics.startRx;
+      metrics.stage = OtaDiagnosticStage.transferring;
+      emitDiagnosticSnapshot();
       onStatus?.call('Board accepted the update.');
 
       reader = await openImage(metrics.startRx);
@@ -568,6 +592,8 @@ class CortexFirmwareUploader {
       }
       metrics.streamUs = metrics.now - metrics.streamStartedUs!;
       metrics.phase = 'end';
+      metrics.stage = OtaDiagnosticStage.finalizing;
+      emitDiagnosticSnapshot();
       metrics.endStartedUs = metrics.now;
       final String finalCrc = _formatCrc32(crc32 ^ 0xFFFFFFFF);
       signals.armForRebootDisconnect();
@@ -625,6 +651,7 @@ class CortexFirmwareUploader {
         connectionToken: connectionToken,
       );
     } on OtaTransferInterrupted {
+      metrics.retryReason = OtaDiagnosticRetryReason.transferInterrupted;
       if (endMayBeSubmitted) {
         return pendingVerification(
           'Finalization could not be confirmed; verification is pending.',
@@ -701,6 +728,8 @@ class CortexFirmwareUploader {
         await signals.dispose();
       } finally {
         try {
+          metrics.stage = OtaDiagnosticStage.finished;
+          emitDiagnosticSnapshot();
           if (summary != null) onDiagnostics?.call(summary);
         } catch (_) {
           // Diagnostic consumers cannot change transfer/cleanup outcomes.
@@ -962,6 +991,9 @@ class _OtaUploadMetrics {
   final _OtaTiming creditWaits = _OtaTiming();
   final _OtaTiming progressGaps = _OtaTiming();
   String outcome = 'failed';
+  OtaDiagnosticStage stage = OtaDiagnosticStage.preparing;
+  OtaDiagnosticRetryReason retryReason = OtaDiagnosticRetryReason.none;
+  int confirmedRxBytes = 0;
   String phase = 'begin';
   String mode = 'unknown';
   int chunkBytes = 0, windowBytes = 0, burst = 0, sentBytes = 0, startRx = 0;
@@ -974,6 +1006,60 @@ class _OtaUploadMetrics {
   int? streamStartedUs, endStartedUs, terminalStartedUs, lastProgressUs;
 
   int get now => _clock.elapsedMicroseconds;
+
+  OtaUpdateDiagnostics snapshot() {
+    int milliseconds(int microseconds) =>
+        (microseconds / 1000).round().clamp(0, 0x7fffffff).toInt();
+    final OtaDiagnosticOutcome diagnosticOutcome = switch (outcome) {
+      'pending_verification' => OtaDiagnosticOutcome.pendingVerification,
+      'finalized' => OtaDiagnosticOutcome.finalized,
+      _ when stage != OtaDiagnosticStage.finished =>
+        OtaDiagnosticOutcome.inProgress,
+      _ => OtaDiagnosticOutcome.failed,
+    };
+    final int boundedTotal = totalBytes.clamp(0, 0x7fffffff).toInt();
+    final int boundedSent = sentBytes.clamp(0, boundedTotal).toInt();
+    final int boundedRx = confirmedRxBytes.clamp(0, boundedTotal).toInt();
+    final int boundedStartRx = startRx.clamp(0, boundedTotal).toInt();
+    final int activeStreamUs = phase == 'stream' && streamStartedUs != null
+        ? now - streamStartedUs!
+        : streamUs;
+    return OtaUpdateDiagnostics(
+      stage: stage,
+      outcome: diagnosticOutcome,
+      totalBytes: boundedTotal,
+      sentBytes: boundedSent,
+      confirmedRxBytes: boundedRx,
+      startRxBytes: boundedStartRx,
+      elapsedMilliseconds: milliseconds(now),
+      beginMilliseconds: milliseconds(beginUs),
+      beginControlMilliseconds: milliseconds(beginControlUs),
+      streamMilliseconds: milliseconds(activeStreamUs),
+      finalRxWaitMilliseconds: milliseconds(finalRxUs),
+      finalizeMilliseconds: milliseconds(endUs),
+      terminalMilliseconds: milliseconds(terminalUs),
+      transferMode: mode,
+      chunkBytes: chunkBytes,
+      windowBytes: windowBytes,
+      burst: burst,
+      reliableWriteCount: responseWrites.count,
+      reliableWriteMilliseconds: milliseconds(responseWrites.totalUs),
+      maximumReliableWriteMilliseconds: milliseconds(responseWrites.maxUs),
+      unreliableWriteCount: noResponseWrites.count,
+      unreliableWriteMilliseconds: milliseconds(noResponseWrites.totalUs),
+      maximumUnreliableWriteMilliseconds: milliseconds(noResponseWrites.maxUs),
+      creditWaitCount: creditWaits.count,
+      creditWaitMilliseconds: milliseconds(creditWaits.totalUs),
+      maximumCreditWaitMilliseconds: milliseconds(creditWaits.maxUs),
+      progressCount: progressGaps.count,
+      maximumProgressGapMilliseconds: milliseconds(progressGaps.maxUs),
+      firmwareWriteBytes: firmwareWriteBytes,
+      firmwareWriteMilliseconds: firmwareWriteMs,
+      firmwareTransportErrors: firmwareTransportErrors,
+      retryReason: retryReason,
+      acceptedResumeBytes: boundedStartRx,
+    );
+  }
 
   void stop() {
     _clock.stop();

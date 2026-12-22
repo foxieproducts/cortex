@@ -123,6 +123,21 @@ Future<void> main() async {
           (await store.temporary.readAsBytes()).single == 8,
     );
     await removeFile(store.temporary);
+    await fails<StateError>(
+      () => store.replaceIntent([
+        9,
+      ], verifyPrimary: () async => throw StateError('authority changed')),
+    );
+    check((await primary.readAsBytes()).single == 7);
+    check((await store.temporary.readAsBytes()).single == 9);
+    await removeFile(store.temporary);
+    await store.replaceIntent(
+      [10],
+      verifyPrimary: () async {
+        check((await primary.readAsBytes()).single == 7);
+      },
+    );
+    check((await primary.readAsBytes()).single == 10);
     final link = Link(store.temporary.path);
     await link.create(previous.path);
     await fails<FileSystemException>(() => save('{"n":6}'));

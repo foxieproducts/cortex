@@ -311,3 +311,14 @@ The storage transaction tests and in-memory example are original Foxie Products,
 LLC software under MPL-2.0. All derived files retain Foxie copyright and
 SPDX MPL-2.0 notices. No third-party implementation, product schema or device
 SDK is included.
+
+## Companion update recovery
+
+The Dart owner verification, diagnostic snapshots and staged successor
+handling derive from Foxie Products, LLC original MPL-2.0 software at
+Litch commit `1d91f628b51c051d704599d974e1feb419da717a`.
+Reviewed sources under `app/lib/src/services/` are `owner_pairing_session.dart`,
+`ota/litch_firmware_uploader.dart`, `ota/ota_update_diagnostics.dart` and
+`ota/pending_ota_target_store.dart`. The reusable parts retain the original
+license. Product device selection, update intent schema and final image
+acceptance stay in the consuming app. No platform SDK code was imported.

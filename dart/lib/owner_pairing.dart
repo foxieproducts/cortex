@@ -203,6 +203,7 @@ class CortexOwnerPairingSession<
     required this.identityUnavailable,
     this.deviceLabel = 'Device',
     String? expectedOwnerIdentity,
+    this.allowVerifiedOwnerPhysicalPairing = false,
     required Duration readinessTimeout,
     required Duration nativeSecurityTimeout,
   }) : _expectedOwnerIdentity = expectedOwnerIdentity,
@@ -218,6 +219,10 @@ class CortexOwnerPairingSession<
 
   final S session;
   String? _expectedOwnerIdentity;
+
+  /// Opt in only after an explicit user selection. The same link must prove
+  /// the expected identity before a physical consent attempt can begin.
+  final bool allowVerifiedOwnerPhysicalPairing;
   bool get verifyingSavedOwner => _expectedOwnerIdentity != null;
   bool _observedPairingAction = false;
   bool _verificationRefused = false;
@@ -335,10 +340,30 @@ class CortexOwnerPairingSession<
       }
       if (_expectedOwnerIdentity != null &&
           !(parsed.quietSavedOwner ||
+              // A user-selected alias may need the device's ordinary
+              // physical add-phone flow. This state is provisional until the
+              // same current-link identity halves prove the saved owner below.
+              (allowVerifiedOwnerPhysicalPairing &&
+                  _claimAttempt == null &&
+                  parsed.canAddPhone &&
+                  parsed.identityDurable &&
+                  parsed.ownerRetained &&
+                  parsed.reason == OwnerPairingSessionReason.wrongConnection) ||
+              (allowVerifiedOwnerPhysicalPairing &&
+                  parsed.claimPending &&
+                  _claimAttempt != null &&
+                  parsed.attempt == _claimAttempt &&
+                  _provenIdentity == _expectedOwnerIdentity) ||
               (parsed.state == OwnerPairingSessionState.ownerReady &&
                   parsed.connectionOwnerReady &&
-                  parsed.attempt == 0 &&
-                  parsed.reason == OwnerPairingSessionReason.none))) {
+                  parsed.reason == OwnerPairingSessionReason.none &&
+                  ((parsed.attempt == 0 &&
+                          (!allowVerifiedOwnerPhysicalPairing ||
+                              _claimAttempt == null)) ||
+                      (allowVerifiedOwnerPhysicalPairing &&
+                          _claimAttempt != null &&
+                          parsed.attempt == _claimAttempt &&
+                          _provenIdentity == _expectedOwnerIdentity))))) {
         _verificationRefused = true;
       }
     } else if (packet.code == profile.identityLowCode ||
@@ -443,7 +468,10 @@ class CortexOwnerPairingSession<
   /// Begin only admits the device's physical prompt. Final State is authority.
   Future<ConnectionSessionOutcome> begin({bool phoneInitiated = false}) {
     if (_disposed) throw StateError('Pairing session retired.');
-    if (_expectedOwnerIdentity != null) {
+    if (_expectedOwnerIdentity != null &&
+        (!allowVerifiedOwnerPhysicalPairing ||
+            _verificationRefused ||
+            durableIdentity != _expectedOwnerIdentity)) {
       throw StateError('This reconnect only verifies the saved owner.');
     }
     _claimStatusFloor = _statusRevision;

@@ -102,11 +102,25 @@ final class StagedFile {
 
   /// For an intent, even a failed or interrupted write is authority. Reserve
   /// the temporary name exclusively and never clean it up on failure.
-  Future<void> createIntent(List<int> bytes) async {
+  Future<void> createIntent(List<int> bytes) => _publishIntent(bytes, null);
+
+  /// A successor must revalidate the authoritative primary after flushing
+  /// the stage. Rejection deliberately retains both files for recovery.
+  Future<void> replaceIntent(
+    List<int> bytes, {
+    required Future<void> Function() verifyPrimary,
+  }) => _publishIntent(bytes, verifyPrimary);
+
+  Future<void> _publishIntent(
+    List<int> bytes,
+    Future<void> Function()? verifyPrimary,
+  ) async {
     final stage = temporary;
     await stage.create(exclusive: true);
     await _write(stage, bytes);
-    if (!await confirmedMissing(target)) {
+    if (verifyPrimary != null) {
+      await verifyPrimary();
+    } else if (!await confirmedMissing(target)) {
       throw FileSystemException('An intent already exists.', target.path);
     }
     await stage.rename(target.path);

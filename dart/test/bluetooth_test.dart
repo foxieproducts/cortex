@@ -174,16 +174,19 @@ Future<void> main() async {
     identityHighCode: 8,
     eitherEnd: 1,
   );
-  CortexOwnerPairingSession<Peer, PairingStatus> pairing([String? expected]) =>
-      CortexOwnerPairingSession<Peer, PairingStatus>(
-        peer,
-        profile: profile,
-        adaptStatus: (value) => value,
-        identityUnavailable: const FormatException(),
-        readinessTimeout: const Duration(seconds: 1),
-        nativeSecurityTimeout: const Duration(seconds: 2),
-        expectedOwnerIdentity: expected,
-      );
+  CortexOwnerPairingSession<Peer, PairingStatus> pairing([
+    String? expected,
+    bool physical = false,
+  ]) => CortexOwnerPairingSession<Peer, PairingStatus>(
+    peer,
+    profile: profile,
+    adaptStatus: (value) => value,
+    identityUnavailable: const FormatException(),
+    readinessTimeout: const Duration(seconds: 1),
+    nativeSecurityTimeout: const Duration(seconds: 2),
+    expectedOwnerIdentity: expected,
+    allowVerifiedOwnerPhysicalPairing: physical,
+  );
   final claim = pairing();
   final low = List<int>.filled(8, 1);
   final high = List<int>.filled(8, 2);
@@ -223,5 +226,22 @@ Future<void> main() async {
   peer.emit(8, 7, high);
   check(!saved.ready, 'changed identity permanently revoked');
   await saved.dispose();
+  final alias = pairing('01010101010101010202020202020202', true);
+  peer.emit(6, 8, [1, 6, 8, 13, 0, 0, 0, 0]);
+  peer.emit(7, 8, low);
+  await fails(() => alias.begin());
+  peer.emit(8, 8, high);
+  await alias.begin(phoneInitiated: true);
+  peer.emit(6, 9, [1, 3, 0, 21, 1, 0, 0, 0]);
+  check(!alias.ready, 'physical consent is still pending');
+  peer.emit(6, 10, [1, 5, 0, 7, 1, 0, 0, 0]);
+  check(alias.ready, 'same identity and matching physical attempt');
+  await alias.dispose();
+  final wrong = pairing('01010101010101010202020202020202', true);
+  peer.emit(6, 11, [1, 6, 8, 13, 0, 0, 0, 0]);
+  peer.emit(7, 11, high);
+  peer.emit(8, 11, high);
+  await fails(() => wrong.begin());
+  await wrong.dispose();
   await peer.updates.close();
 }
