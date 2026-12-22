@@ -66,6 +66,29 @@ deadline for a product loop. When an asynchronous sink is installed,
 `SaveNow()` means the request was accepted. Use the writer's completion
 to decide when dependent work may advance.
 
+### Check the storage budget before switching libraries
+
+Use the largest saved configuration you intend to accept, including old
+keys and strings. Load it through the file reader so ArduinoJson owns the
+strings. Run migration, validation and a save, then reload into a new
+store and compare each value. Repeat with a pending file and a backup.
+Check the following limits independently.
+
+| Resource | Current bound | What to check |
+| --- | ---: | --- |
+| Resident JSON pool | 9,600 bytes | Check `overflowed()` after parsing and after migration. Include the save counter and owned strings. |
+| Serialized file | 8,191 bytes | Reject input at 8,192 bytes or larger. Check the actual file size, including whitespace. Use `measureJson()` for compact output. |
+| Runtime snapshot | 5,376 bytes including terminator | Check this separately if the writer uses the shared staging buffer. |
+| Recovery scratch | 9,600 bytes | Embedded scrubbers that report removed keys need a separate document passed to `Load(&scratch)`. Keep it off a small task stack. |
+
+These defaults come from [settings_store.hpp](../include/fxc/settings_store.hpp).
+The old pool size alone cannot tell you whether a file will fit. Test
+with the target's pointer size and ArduinoJson configuration. Treat
+`FileTooLarge` and `ResourceExhausted` as read failures. Keep the
+original files available. Check `IsLoadRepairPending()` and
+`GetLastError()` even when `Load()` succeeds, since the active document
+may have come from a backup.
+
 ## Port to a board
 
 Compile only the needed source files from `src/` with the public include
